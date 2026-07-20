@@ -1,5 +1,6 @@
 ---
-title: "Simple spread models for understory surface fires"
+title: "Simple spread models for understory surface fires:
+Analysis, Tables and Figures"
 author: "D.D.B. Perrakis, N.J.R. Hebda, and S.W. Taylor"
 output:
   word_document: 
@@ -9,6 +10,10 @@ output:
 bibliography: 'C:/Dan/Zotero/My library.bib'
 csl: "multidisciplinary-digital-publishing-institute.csl"
 ---
+Published as 
+Perrakis, D.D.B., Hebda, N.J.R., and Taylor, S.W. 2026. Simple spread models for understory surface fires. Fire 9(302): 1–29. MPDI. doi:https://doi.org/10.3390/fire9070302.
+
+
 ### [Setup]
 ```{r setup, include=FALSE}
 .libPaths("C:/Dan/RPackages")
@@ -2266,63 +2271,22 @@ tab3 <- full_join(pred.table, q90.v.all) %>% arrange(Model, ISI, Prediction) %>%
 
 ```
 
-
-
-## 1. Introduction
-
-The rate of spread (ROS), or rate of forward advance, of a wildfire is probably its most important behaviour characteristic for fire managers [@vanwagner1965; @Sullivan.Gould2020]. Fire spread studies in Canadian conifer forests often focus on crown fire behaviour, featuring high spread rate and intensity, a rain of lofted embers, and few suppression options [@alexander2016]. And yet in the chronology of fire events, most days between ignition and extinction feature only ground or surface fire behaviour [@wang2014]. Surface fires can often be safely and routinely actioned by suppression crews and equipment [@wheatley2022], and managers must be able to estimate the speed and intensity of fires even when crown fire activity is unlikely.
-
-### Surface fire spread in the Canadian Fire Behavior Prediction System
-
-Surface fire spread models have been incorporated into previous Canadian fire behaviour modelling studies, though they have rarely been the focus. The present Fire Behavior Prediction (FBP) System features fuel-type specific models encompassing the full range of surface through crown fire behaviour for a small number of distinct fuel complexes [@forestrycanadafiredangergroup1992; @tymstra2010]. For most conifer and mixedwood fuel types, ROS models do not discriminate between surface and crown fire behaviour but rather assume a gradual transition; this was a deliberate decision discussed during the system's development [@vanwagner1989a]. 
-
-Since the FBP System was released, a number of fire modelling systems have been developed that specify the type of fire predicted under given weather and moisture inputs. In Canada, CFIS (Crown Fire Initiation and Spread), CFIM (Crown Fuel Ignition Model), Conifer Pyrometrics, and the forthcoming 'next generation' FBP System all describe or anticipate such prediction schemes [@Alexander.etal2006a; @perrakis2020; @cfsfiredangergroup2021; @cruz2006a]. However, no explicit surface fire models have yet been described. In the US, the Rothermel surface ROS model [@rothermel1972] has been used operationally for over 40 years [@andrews2018], though its required inputs and US-focus have largely kept it out of operational use in Canada. Elsewhere, research models using a range of empirical or quasi-empirical approaches [@sullivan2009; @fernandes2009; @tanskanen2007] have also been published for predicting surface fire behaviour (ROS, fire intensity, etc.) in forests under given weather conditions.
-
-We first review the surface fire options that exist in the current FBP System for fuels lacking a flammable overstory: deciduous forests (D-1, D-2), open vegetation (i.e. grassland; O-1), and scattered logging slash (S-1 through S-3) [@forestrycanadafiredangergroup1992; @wotton2009]. As with the integrated (surface and crown fire) conifer ROS models, initial sROS equations are based on the sigmoidal Chapman-Richards function [@vanwagner1989a]. 
+#Equations and captions
+## Note - Most text deleted; equations and calculations only for reference or update as necessary
 
 $$ROS=a(1-e^{-b\cdot ISI})^c$$ [Eq.1].
 
-In this equation, the *a* parameter represents a horizontal asymptote ('levelling off value'); the *b* and *c* parameters are assigned or fitted from data [@forestrycanadafiredangergroup1992]; and *ISI* represents the Initial Spread Index from the Fire Weather Index (FWI) System [@vanwagner1987]. Newer surface fire models have also been developed for grass [@wotton2009b; @kidnie2015] and proposed for Atlantic shrublands [@Pepin.Wotton2020]. A few older sROS models were previously published based on individual field experiments [e.g., @Lawson1972], but these data were eventually incorporated into the broader-scope FBP fuel type functions.
-
-### CE Van Wagner's surface fire models
-
-Shortly after the FBP System was released, CE Van Wagner (CEVW) proposed a theoretical dual equilibrium conifer crown fire model concept. This involved two notional functions for a given conifer stand: the first described the expected ROS of crown fires, *RSC*, while the second represented "all possible surface fires", *RSS* [@vanwagner1989a]. CEVW's well known crown fire initiation model could then be used to estimate the transition point between the two [@vanwagner1977a]. The *RSS* function parameters appeared in the FBPS report in the form of the surface fire portion of the 'C-6 Conifer Plantation' fuel type: *a*=30, *b*=0.080, *c*=3 [@forestrycanadafiredangergroup1992]. Two additional RSS-type models and parameters were published the following year associated with surface fire spread in immature and mature jack pine (*Pinus banksiana*) stands in Ontario [@vanwagner1993a]. The immature pine model was linked to experimental observations associated with the C-4 fuel type [@stocks1987b]: "C-4s": *a*=20, *b*=0.20, *c*=5; while a mature pine RSS model was associated with some of the experiments from the C-3 model [@stocks1989]; "C-3s": *a*=15, *b*=0.05, *c*=2 [@vanwagner1993a]. No statistics or other sources were provided for the origin of these models (C-3s, C-4s, C-6s); it appears they were proposed based on iteration and visual inspection alone. Figure 1 compares these RSS functions together the D-1 and C-3 FBP System models, plotted against *ISI*.
 
 ```{r}
 fig1
 ```
 *Figure 1. Comparison of surface fire rate of spread (ROS) models from the FBP System (C-6s, D-1) and [@vanwagner1993a] (C3s, C4s). The full C-3 model (continuum of surface to crown fire ROS) is included for comparison purposes. ISI refers to the Initial Spread Index.*
 
-### Objectives
-
-The objective of this study was to use the Canadian database of experimental fires to produce simple empirical models for estimating the ROS of surface fires burning beneath the canopy of hemi-boreal forest stands. Such models can be incorporated into dynamic fire behaviour predictions systems, where surface fire, crown fire initiation, and crown fire spread are modelled as separate but related processes [@scott2001; @perrakis2020; @cfsfiredangergroup2021]. Secondary objectives were to evaluate fuel type differences (data permitting) and to quantify the performance of existing models of surface fire spread.
-
-
-## 2. Methods
-
-### Fire database
-
-The main source data for these analyses is a slowly growing database of field-scale experimental burns conducted at various sites across Canada since the mid-20th century, presently ranging from 1960-2020. Most of these data have previously been described and analyzed [@alexander1990; @cruz1999a; @perrakis2023], but never before for the purpose of developing operational surface fire models. Over 120 observations of fire behaviour originated from field-scale experimental burn plots (median size: 0.4 ha) in boreal and sub-boreal green conifer forests, including surface and crown fires. Fire records include weather and FWI indices, ROS, fuel consumption (surface and canopy fuels, in certain cases), and observed type of fire; crown fires were further characterised as passive or active, according to Van Wagner's typology [@vanwagner1977]. (For most site and experimental descriptions see [@perrakis2023], Supplemental Material). 
-In addition to the healthy conifer observations, 41 surface fires from other forest types were used to bolster the dataset and provide further insight on sub-canopy fires. These include 2 surface fires from 'red-attack' stage mountain pine beetle-killed lodgepole pine in BC [@perrakis2014]; 32 fires in deciduous forests, including 6 fires from trembling aspen (*Populus tremuloides*) stands of the northeastern US [@alexander1989a]; 14 fires in aspen in north-central Alberta [@quintilio1991]; and aspen (9), oak (*Quercus* sp.) (2), and aspen-dominated mixedwood (1) fires in eastern Ontario [@vanwagner1973]. Finally, seven experimental surface fires in Ponderosa pine (*P. ponderosa*) - Douglas-fir (*Pseudotsuga menziesii*) stands (PPDF) in southern British Columbia were also included, analyzed somewhat uniquely due to their herbaceous, seasonally-sensitive understory, discussed in further detail below.  
-
-To supplement the experimental data, a few well-documented wildfire observations were included in the analysis, typically occurring under higher fire danger conditions than most of the experimental dataset. Out of the full database of `r nrow(fd.all)` observations, `r nrow(fd.all %>% filter(CFI1==0))` were described as surface fires in primary sources and are used in for surface ROS modelling.
-
-Since the data were assembled from several different experiments over multiple decades, sampling methods were somewhat inconsistent and some key attributes were not measured at all sites. Potentially useful, but absent, information included depth of litter and duff layers, stand density and volume, and understory vegetation characteristics. Weather information, while generally conforming to the FWI instrumentation and measurement guidelines [@lawson2008], was rudimentary by modern standards. The breadth of experiments lends some resilience to the resulting models, but also means significant variability is to be expected around mean values due to these  discrepancies.  
-
-
-### Wind, moisture, and spread indices
-
-It has long been known that ambient wind speed is one of the most important predictors of ROS [@vanwagner1968; @catchpole1998; @rothermel1972]. However, predicting the wind properties that influence sub-canopy surface fire requires detailed information on vegetation-wind interactions, including effects of understory and overstory vegetation as well as edge effects from canopy openings [@moon2019; @schlegel2015]. Although this approach has been used in the US and elsewhere, it demands fine-scale vegetation data which is unavailable for past experimental fires and is often impractical in operational settings. The present models therefore rely on the standard 10 m open wind speed (*WS~10~*), the value measured in most field experiments and used in operational wildfire forecasts [@lawson2008]. This means that model predictions are expected to be imprecise when applied across widely varying forest structure and density conditions [@chen1999; @ma2010].
-
-We anticipated that wind speed and fuel moisture content would be primary variables of interest, consistent with longstanding theoretical understanding of fire processes [@curry1940; @vanwagner1968; @campbell-lochrie2021] and most existing empirical models [@fernandes2009; @sullivan2009]. In particular, the aforementioned unitless *ISI* that combines empirical functions representing *WS~10~* and fuel moisture influences [@vanwagner1987] is well-known in Canada as the main independent variable used for predicting ROS in the FBP System [@forestrycanadafiredangergroup1992]. Other FWI components were also examined: the Fine Fuel Moisture Code, *FFMC*, and Duff Moisture Code, *DMC*. Since standardized measurements of litter moisture were not available across the fire database, FWI codes were used in lieu and have been shown to be generally reliable  [@wotton2009a; @whitehead2008]. The influence of surface fuel consumption (*SFC*) was also tested, which was measured on most fires but must be estimated or modelled separately for prediction purposes. 'Fuel type' is the term presently used to identify the dominant forest overstory species associated with a particular plot or wildfire, and was tested as a categorical variable in analyses. 
-
-In addition to the base *ISI*, which is calculated from the wind speed and *FFMC* [@vanwagner1987], we also explored a modification using a more sensitive stand-adjusted moisture content (*mc~sa~*) model [@wotton2007; @perrakis2023]. The *mc~sa~* combines the effects of the FFMC and DMC indices along with categorical stand type, density, and season variables for directly predicting the moisture content of surface litter, resulting in a considerably more flexible predictor variable than the *FFMC* alone. The *mc~sa~* was combined with wind speed using the same *ISI* formula, but with the *mc~sa~* in place of the *FFMC*-based *mc*. The full *ISI~sa~* equation is provided here for completeness:
 
 $$ ISI_{sa}=0.208\cdot (e^{0.05039\cdot WS_{10}}) \cdot (91.9 \cdot e^{-0.1386\cdot mc_{sa}}) \cdot \left[ 1+\frac{mc_{sa}^{~~~5.31}}{(4.93\cdot 10^7)}) \right]  $$ [Eq.2].
 
-### Model building
 
-For model feature selection, we first set up a standardized variable test, including all available weather and fuel predictors: *WS~10~*, *FFMC*, *mc~sa~*, *DMC*, *ISI*, *ISI~sa~*, *SFC*, fuel type, and stand density class ('light', 'moderate', and 'dense' classes, as defined by [@wotton2007]), as well as transformed terms: *WS~10~*^2^, *ISI^2^*, *ISI~sa~^2^*, *SFC^2^*, and *sqrt(SFC)*. All variable combinations (1-5 predictors) were tested using an exhaustive variable search with the R function 'leaps::regsubsets()' [@lumley2024]. We also tested two types of non-linear responses to *ISI* and *ISI~sa~*. The first used a modification of the sigmoidal Chapman-Richards equation (eq. 1). The horizontal asymptote in equation 1, *a*, was replaced with a linear function, $y=m \cdot ISI+i$ [Eq.3], where *m* and *i* are slope and y-intercept parameters, respectively. At high *ISI* values, ROS therefore approaches the value of *y*:
+ $y=m \cdot ISI+i$ [Eq.3], where *m* and *i* are slope and y-intercept parameters, respectively. At high *ISI* values, ROS therefore approaches the value of *y*:
 
 $$
 ROS=(m \cdot ISI + i) \cdot (1-e^{-b \cdot ISI})^c
@@ -2330,27 +2294,11 @@ $$
 
 [Eq.4].
 
-This oblique linear asymptote form is believed to be more realistic for representing subcanopy ROS under more severe (drier, windier) conditions compared with the fixed asymptote value in equation 1.
-
-The second nonlinear form was adapted from the flexible power law form previously used by several authors for various forms of empirical fire models [@tanskanen2007; @fernandes2009; @anderson2015]. This equation uses wind speed and litter moisture (*mc*) as separate predictors, and can fit additional coefficients to variables such as ground slope and fuelbed depth, when available [@fernandes2009]. Since none of our fires were on sloped terrain and most lacked forest floor depth data, we tested the following modified version: 
+ 
 $$
 ROS=a \cdot WS_{10}\ ^b \cdot (e^{-mc})^c
 $$
-[Eq. 5]. Here, *mc* represents the estimated litter moisture content using either the *FFMC* or *mc~sa~* estimates, and *a*, *b*, and *c* are fitted parameters. This function has several potential advantages, including separate wind and moisture influences (rather than combined, as in the *ISI*), and fitted *WS~10~* and *mc* exponents rather than assuming a constant (eq. 1) or linear (eq. 4) asymptote to the *ISI* function under high fire danger conditions. 
-
-Potential fitted models were compared using several evaluation metrics: root mean squared error (RMSE), mean absolute error (MAE), mean absolute percentage error (MAPE), and Efron's pseudo R-squared (ER2). ER2 is a measure that is appropriate for comparing the variability represented by models when widely-divergent predictor forms are being compared, including linear, non-linear, and forced-intercept models [@Mangiafico2015]. All analyses were performed in RStudio 2024.04 (Posit Software, Boston, MA, USA) with R version 4.2.1.
-
-### Grass curing in Ponderosa Pine fires
-
-For the PPDF fires, we sought to incorporate the effects of understory grass and herbaceous curing. Degree of curing is a highly influential factor influencing fire spread in grasslands [@cruz2015b] and graminoids represent an important part of the understory fuelbed in these forests [@ducherer2009; @ducherer2013]. Although testing an ROS model incorporating the degree of curing (*C*) would require much more data, we estimated fire spread in these stands under peak seasonal conditions based on certain assumptions from known grassland fire spread mechanisms. PPDF ROS observations were normalized, following Cheney [@cheney1995], to a nearly fully cured grass condition (95% *C*), representing early spring or late summer conditions associated with high fire danger.  
-
-We assumed that grass and forb curing in PPDF stands would be half as influential compared to the effects of *C* in a true grassland, since fire spread must also be influenced by other fuelbed elements, such as needles and woody debris [@nyberg1979]. While grass biomass in these stands only represents a fraction (\~3 %) of the total available surface fuel [c.f. @nyberg1979], grass curing has been observed by operational practitioners to have a strong influence on ROS in Ponderosa pine stands [@beck2003]. Based on that assumption and the FBP *C* factor equations, we calculated new full cured ROS values for these plots for use in the main analysis. Calculations and additional details for PPDF fires are provided in Appendix A.
-
-## 4. Results
-
-### Initial data exploration and model building
-
-Before fitting surface fire models, the database of combined surface and crown fire observations was explored for overall trends and patterns. Among `r nrow(fd.all)-nrow(d1.fires)` fires in conifer stands, a clear, though noisy linear relationship is evident between ROS and type of fire, as shown in an ROS-*WS~10~* graph (Fig. 2).
+[Eq. 5]. Here, *mc* represents the estimated litter moisture content using either the *FFMC* or *mc~sa~* estimates, and *a*, *b*, and *c* are fitted parameters. 
 
 ```{r}
 fig2
@@ -2359,33 +2307,12 @@ fig2
 $ROS=0.20 \times WS_{10} $ *(ROS in m min-1; WS~10~ in km h-1).*
 
 
-Surface fire ROS ranged from `r min(fd.ros %>% filter(FiT2=='S') %>% pull(ROS))` - `r max(fd.ros %>% filter(FiT2=='S') %>% pull(ROS))` m min^-1^. In conifer stands, surface and passive crown fire observations overlapped for ROS \> \~4 m min^-1^ (Fig. 2), and most fires' sROS values were well below the maximum value (95th percentile sROS of `r quantile(filter(fd.ros, FiT2=='S')$ROS, 0.95)` m min^-1^.). The fitted linear trends in Fig. 2 represent very simple baseline models for conifer ROS observations based on type of fire and wind speed. While the relationship is highly variable for passive and active crown fires, it is much closer for surface fires, showing the lowest variance of the three fire types (Model 1 (m1), n= `r fd.ros %>% filter(FiT2=='S') %>% nrow()` ; RMSE=`r rmseM1 %>% round(2)`, adjusted *R^2^* = `r m1.r2`). Noting that the intercept was small and nonsignificant ($\beta_0$=`r round(m1.int, 2)`, *P*=`r round(m1.sig, 3)`) and the fitted slope between 1/5 and 1/4 ($\beta_1$= `r m1.slope`), some simple heuristic models were evaluated, as $ROS=\beta_1 \cdot WS_{10}$, with both values in their original units of km h^-1^ and m min^-1^. The best performer was with ROS equal to 20% of WS~10~ (RMSE=`r rmse20 %>% round(3)`; Fig. 2).
-
-### Model evaluation and selection
-
-The extensive search among possible predictor variables revealed *ISI* and *ISI~sa~* to be strong predictors of ROS. The best 1-5 variable sROS predictor combinations all contained one of these variables. In particular, *ISI^2^* or *ISI~sa~^2^* were the best single predictors, depending on the dataset being evaluated. SFC was significant in some models, as was Fuel Type (FT). Model forms using \> 2 predictors were generally non-significant (α=0.05), reflecting the limited sample size and high variability. The matrix of models and frequency of various predictors in the extensive model search can be found in Appendix B.   
-After completing the search, terms not appearing in any of the best 3 combinations were dropped from testing. Certain predictor combinations were also rejected for illogical behaviour or suspected multi-collinearity. For instance, models were rejectived if they included both *ISI* and *ISI~sa~* terms, or included either spread index along with *WS~10~* or *FFMC* (*mc~sa~* in the case of the *ISI~sa~*), since the spread indices already incorporate both wind and  estimated litter moisture influences, and these combinations imply overfitting. 
-
-Following the testing, a matrix of four main sROS model categories were sought: models representing all forest types ('aggregated', AGG) and models exclusively for hemi-boreal conifer forests ('boreal conifer', BOCON); and models using the base FWI predictors (*FFMC*, *ISI*) vs those using the stand-adjusted moisture estimates (*mc~sa~*, *ISI~sa~*). Response functions were mostly forced through the origin due to the known lack of fire spread potential during low wind and high moisture conditions (e.g. ISI \< 2) and in order to produce models usable across a broad range of wildfire conditions (i.e., *ISI* or *ISI~sa~* values of 0–25 or higher). 
-
-### Refined surface fire dataset, FT and SFC
-
-Figure 3 shows sROS observations by *ISI* along with some initial exploratory models (as well as the D-1 FBP model), with fires classified by FT and SFC. While all fires were classed as surface fires in original sources, several observations included non-zero levels of canopy fuel consumption (CFC), suggesting significant crown fuel involvement. Fires with estimated CFC \> 0.2 kg m^-2^ were removed from the dataset in order to exclude fires considered transitional to crown fire. This was Figure 3 also shows a simple linear sROS model based on *ISI* (m2: RMSE=1.53; ER2=0.469), as well as the better-fitting quadratic model forced through the origin using *ISI^2^* (m3: RMSE=1.30; ER2=0.613).
-
 ```{r}
 fig3
 ```
 *Figure 3. Fire observations showing rate of spread (ROS) by ISI and initial model fitting. Most symbols represent experimental fires except those with a black centre are wildfires. Colours indicate fuel type and fire characteristics as follows: JP: jack pine; S: black spruce or pine-spruce mix; OP: other pine; Decid: deciduous; PPDF: Ponderosa pine-Douglas-fir. Squares represent fires with crown fuel consumption > 0.2 kg m^-2^, therefore questionable as true surface fires (removed from most sROS models). SFC indicates surface fuel consumption (kg m^-2^). Observations with no measured SFC have a black outline and are plotted with the mean overall SFC value (1.0 kg m^-2^). The lines represent linear (gray: Model 2) and quadratic (black: Model 3) ISI models fitted to conifer observations (JP, S, OP); the green line is the FBP D-1 model.*
 
 
-FT differences in the AGG data were significant between all contrasts of conifer, deciduous, and PPDF fuels (Tukey HSD: α=0.05), with deciduous \< conifer \< PPDF in terms of main effects model ROS classes. For the BOCON dataset, FT was defined as follows: there were 19 fires in pure jack pine (JP), 6 in black spruce and pine-spruce (SP), and 26 in stands of other pine species (OP), consisting of red pine (*P. resinosa*), and lodgepole pine (*P. contorta*), including the two fires in MPB-affected stands. While FT appeared significant in several models with the conifer dataset, the only significant contrast was between OP and JP, with OP fires exhibiting slightly slower ROS compared with JP fires (Fig. 3). This contrast was not deemed meaningful and within-conifer FT was then dropped from further testing.  
-
-While SFC did not initially stand out as one of the most influential variables, it was explored further due to its influence on fire intensity. The sqrt(SFC) predictor was significant in several model forms when combined with *ISI*, but not *ISI~sa~*. Density class initially appeared significant, but was dropped due to confounding behaviour with the *ISI~sa~*.  
-
-
-### Final fitted models
-
-Table 1 shows evaluation metrics for a partial list of fitted models, while the full list of tested models and estimates can be found in Appendix C. Table 1 also shows *ROS* predictions at three levels of *ISI* or *ISI~sa~* for comparison. Other variables (FFMC, FT) were assigned values where required for calculation purposes, as noted. The number of observations used varied from `r min(acc.tab4$N, na.rm=T)` to `r max(acc.tab4$N, na.rm=T)`, depending on measured and estimated variables available. Models using SFC excluded observations without estimated SFC, resulting in slightly smaller datasets. Model 1 used all conifer and unaltered PPDF observations (N=67), while other models used either the aforementioned 'AGG' dataset (N=80-93), or the 'BOCON' dataset (N=53-58). Model 3 included all observations originally classed as surface fires, while models 6–18 excluded fires with significant crown fuel consumption, as previously noted. Excluding the FBP and CEVW models (m19–m22), *ISI* or *ISI~sa~* values of 5, 10, and 15 conditions predict mean ROS of `r mean5 %>% round(1)` m min^-1^ (range `r min5` – `r max5` m min^-1^); `r mean10 %>% round(1)` m min^-1^ (range `r min10` – `r max10` m min^-1^) ; and `r mean15 %>% round(1)` m min^-1^ (range `r min15` – `r max15` m min^-1^), respectively. Model forms using the BOCON data (models 3, 12-16) had lower variability and thus better performance (lower RMSE, higher ER2, lower MAE and MAPE) than analogous models fitted to the AGG dataset (models 6-11).
 
 *Table 1. Model forms and evaluation metrics for a subset of fitted sROS models, in order of increasing complexity. Predictor formulae include variables representing 10-metre wind speed (WS~10~), initial spread index (ISI), stand-adjusted ISI (ISI~sa~), surface fuel consumption (SFC, kg m^-2^), litter moisture content, estimated from the Fine Fuel Moisture Code (mc~FFMC~) and stand-adjusted model (mc~sa~), and fuel type (FT). ISI columns represent predicted ROS (m min^-1^) for given models at each predictor level, representing the base ISI (or FFMC and wind speed) or ISI~sa~, depending on model form. Constants used in prediction calculations include FFMC 91 (Models 1, 21), SFC of 1.0 kg m^-2^ (Model 9), and 'conifer' fuel type (Model 16). Evaluation metrics include root mean squared error (RMSE, m min^-1^), mean absolute error (MAE, m min^-1^), mean absolute percentage error (MAPE, %), Efron's R-squared (ER2), and Akaike's Information Criterion (AIC). The predefined functions (not fitted) consist of the C-3S, C-4S, C-6S, and 25%WS models, which were evaluated against the 53 boreal conifer surface fire observations, and the D-1 model evaluated against the 32 deciduous observations.*
 
@@ -2393,107 +2320,32 @@ Table 1 shows evaluation metrics for a partial list of fitted models, while the 
 tab1.short
 ```
 
-Models recommended for operational use vary by choice of dataset (AGG vs. BOCON) and available inputs. A simple and relatively high performing model is based on the *ISI^2^* alone, though only the conifer (m3) model is recommended (ER2=`r acc.tab4 %>% filter(Model=='ISI2.con') %>% pull(ER2)`) rather than the aggregated data model (m6) due to poor performance for the latter (ER2=`r acc.tab4 %>% filter(Model=='ISI2.agg') %>% pull(ER2)`). Non-linear model forms using eqs. 1 or 4 were unable to automatically fit the asymptote parameters, so visual inspection was used to estimate asymptotes (*m*=0.15, *i~agg~*=10, *i~con~*=13, for AGG and BOCON datasets, respectively). These allowed for fitting of relatively high-performing models for the aggregated and conifer datasets (m10-11, m12-13). The best performance overall across the range of data was achieved by the models with separate wind and litter moisture inputs (e.g. m16: ER2=`r acc.tab4 %>% filter(Model=='pow.con.ISI') %>% pull(ER2)`). For the aggregated data models (6-11, 18), best performance was achieved when SFC (m9) or FT (m18) were included as predictors compared with using only wind and moisture variables (*ISI*/*ISI~sa~* or *WS~10~* and *mc*/*mc~sa~*).   
-
-In addition to the fitted models, Table 1 also compares ROS predictions for conifer stands from the CEVW and FBP surface fire functions, as well as the M20 model. For the C-4s and C-6s, high MAE and MAPE values, and very low values for ER2, suggest very poor performance compared to the fire observations. The C-3s, D1, and M20 models, in contrast, are in the lower end of the range of model performance, but otherwise appear to produce unbiased results. When evaluated against the deciduous data alone, the D-1 model produced a reasonably fit to the data with the following diagnostics: RMSE=0.568; MAE=1.297; MAPE=0.988; ER2=0.543.[^1] 
-
 ```{r}
-fig4b
+fig4c
 ```
 *Figure 4. Surface ROS observations and selected fitted models (labelled lines), shown by stand-adjusted initial spread index (ISI~sa~) level. Colours indicate fuel type as follows: red: boreal conifer; blue: ponderosa pine-Douglas-fir (PPDF) adjusted to 95 %-cured condition; green: deciduous; gray: original PPDF (not modelled). Size indicates SFC, except black outlines indicate missing SFC values, displayed at median value of SFC=1.0 kg m-3. The red line representing model 13 is fitted only to the conifer observations, while the purple (m9) and pink (m11) model lines are fitted to all fuel types except original PPDF. Observations with black centres are documented wildfires and the remainder are experimental fires. Observations surrounded by diamonds or triangles are high influence observations (both fitted parameters) associated with nonlinear conifer (m13) and aggregate (M11) models, respectively, based on jackknife resampling. The purple lines representing model 9 estimates are shown calculated at SFC=0.75 kg m^-3^ (dashed line) and SFC=3.0 kg m^-3^ (dotted line).* 
 
 
-[^1] Note: the dataset for the D-1 model originally described by [@forestrycanadafiredangergroup1992] differs only from present deciduous database by two additional wildfires, excluded here due to a lack of documentation.
-
-
-### *ISI* and *ISI~sa~* sROS models for conifer and aggregated forest types  
-
-Figure 4 shows the final surface ROS dataset plotted by overall fuel type (boreal conifer, deciduous, or PPDF) and SFC against *ISI~sa~*, along with three of the fitted conifer models: m9 (AGG data, two SFC levels), m11 (AGG), and m13 (BOCON). PPDF fires adjusted to 95% curing conditions were used in model fitting (AGG data), while the original observations are also shown but were not used in these models. Certain high-influence observations are highlighted, based on 'jackknife' (leave-one out) resampling. Observations were flagged when the difference between model parameters calculated with and without individual estimates, $\Delta$, was $\Delta>\frac {2 s} {\sqrt{n}}$, where *s* is the standard error of the parameter estimate and *n* is the sample size [@baty2015]. This shows how the high *ISI~sa~* observations, including most of the wildfires in our dataset, were particularly influential on the fitted models. 
-
-Figure 5 shows the boreal conifer observations plotted by ISI, comparing the highest-performing models (m3, m12, and m16) within the data range as well as for extrapolation performance. All three models match the data fairly well, with ER2 values of 0.61-0.80 and some of the lowest AIC values (Table 1). However, outside the range of data, where ISI \> ~20, model predictions diverge widely. Figure 5 also shows the C-6s and C-4s models, which both overpredict compared with the conifer observations.
-
 ```{r}
-fig5.ag5
+fig5.3
 ```
 *Caption: Figure 5. Conifer surface fire observations by ISI and ROS, along with select models discussed in the text. Estimates from fitted models (m3, m12, m16) all perform relatively similarly within the range of data, but differ considerably at higher ISI.*
 
 
-## 5. Discussion
-
-### Operational surface ROS models
-
-Since wildfires spreading under higher danger conditions in conifer stands tend to be crown fires [@vanwagner1977a; @beverly2020; @cruz2022], it is unsurprising that the majority of surface fires in our database occurred during moderate-level fire danger indices and wind speeds. Crown fire occurrence in conifer forests has long been modeled using canopy base height and surface fire intensity [@vanwagner1977], or more recently, surface fuel consumption as a surrogate [@cruz2004; @perrakis2023]. This explains the existence of a few conifer surface fires (in high-CBH pine stands) in our database under high danger conditions (i.e., dry and-or windy: *ISI* \> 10). Our database shows that fires in deciduous stands are broadly similar in ROS to surface fires in conifer stands, perhaps slightly slower-spreading based on the fuel type model (m18; see Appendix D). 
-
-Because of the dearth of experimental data from fires ignited under high danger conditions, a small number of wildfires exhibiting surface fire behaviour were also included to populate the higher range of *ISI*/*ISI~sa~* values. Being few in number, individual high danger observations tended to be highly influential in regression models (Fig. 4). Despite this warning, there is no way of removing these observations without significantly affecting the models and their range of inference. Primary source descriptions that exist for these wildfires [e.g. @vanwagner1965b] reflect their age and simple estimation methods; we would expect high error with such a dataset [@filkov2018], and some of the highest ROS observations are likely overestimates of actual spread rate. Overall, our surface fire database represents a range of ROS values (0.3–12.0 m min^-1^) that could be described as 'moderately slow' (1–3 m min^-1^) to 'moderately fast' (3–10 m min^-1^) [@alexander1989].
-
-### Predictors of surface ROS
-
-The *ISI* is familiar to Canadian operational users and was one of the strongest ROS predictor variables, in either its original or stand-adjusted form (*ISI~sa~*). *ISI* was the variable most closely correlated to area burned during the record-breaking 2023 Canadian wildfire season [@jain2024], and was previously significantly related to the probability of containment in Alberta black spruce stands [@beverly2017]. Database values used in the analysis represent indices that best represent burning conditions according to primary sources. For forecasting purposes, we expect hourly *ISI* to perform slightly better than daily *ISI* values when the time of interest differs from the typical afternoon peak burning conditions [@beck2002; @cfsfiredangergroup2025]. The *ISI~sa~* quantifies additional influences based on stand properties and longer-term moisture effects (i.e., the DMC and 'season' variables) [@wotton2007], and is a good choice for overall estimates of ROS in various forest types using a model such as m9 or m11. For typical moderately closed boreal conifer stands of spruce and pine, the *ISI~sa~* did not tend to improve model performance over the base *ISI*. Use of *ISI~sa~* with m13 or m17 (see Appendix C) may still provide managers with useful contrasts, such as between density categories or at difference DMC levels [@wotton2007]. It is unclear if small differences in evaluation metrics, such as between ER2 values of 0.76 (m12) and 0.72 (m13) are meaningful; more precise model evaluations will require additional data and testing.  
-
-As discussed in previous studies, wind speed influences on ROS have often been fitted to power functions as *WS^b^*, where *b*\> 1 in some studies but *b*=1 or *b*\< 1 more often under high wind speeds [@cruz2005; @fernandes2009]. The fitted *b* values in our power models [eq. 5] ranged from about 1.3 (m14) to near 2 (m16), which results in an accelerating increase in ROS at higher *WS* or *ISI* values. Within the range of our dataset, these power functions appear to be the best performing models. When extrapolation is required (e.g. *ISI* \> 20), however, the power functions tend to produce high ROS values that are likely overpredicting ROS (Fig. 5.). While validating these predictions with any confidence would require more data, it is unlikely that understory surface fires would match the spread rates of active crown fires (e.g., ROS \> 20 m min^-1^; Fig. 2). For this reason, we suggest that the oblique asymptote models (e.g. m12, m13) may be less prone to overprediction when such extrapolation is required. While extrapolation is never advised with empirical models, it is not uncommon in operational settings, as fire personnel deal with drier and windier conditions than anticipated (e.g. @forestrycanadafiredangergroup1992). 
-
-The present surface fire models involve mainly weather and moisture-related inputs, with some influence from fuel type and SFC in some model forms. In-stand ground-level wind speed ('mid-flame') is used in several empirical models due to its apparent direct influence on flame propagation [@rothermel1972; @anderson2015]. We might therefore expect overstory vegetation density or structure to influence ROS considerably in our models, due to the vegetation influence on ground-level wind speed, turbulence, and other aspects of micrometeorology [@amiro1990; @dupont2008; @moon2019]. However, our data did not suggest strong fuel type differences, aside from contrasts between conifer, deciduous, and PPDF (curing-adjusted) fuel types. As for density class, it was only significant in *ISI~sa~*-based models where density class already influences fuel moisture through the @wotton2007 model. SFC was a useful second significant ROS predictor (Models 7, 9), though its influence on predicted ROS was very small (Fig. 4; Appendix D). In addition, SFC must itself be modelled from fuel loading or fuel type and indices of moisture deficit, as discussed in a previous study [@perrakis2023]. While practical methods for estimating SFC exist, such as those based on FWI components [@forestrycanadafiredangergroup1992; @degroot2009], it is questionable whether the small estimated change from this added variable is worth the effort and uncertainty. 
-
-### Using final surface rate of spread models
-
-The primary value of such surface ROS models may be to inform dynamic modelling systems [e.g., @perrakis2020; @perrakis2024b; @cfsfiredangergroup2021], where tools such as calculators and lookup tables enable users to test various fuel structure and weather scenarios. As noted, conifer fuel type was generally not a significant ROS predictor; however, differences in experimental design (e.g. plot size, fuelbreak width, frequency of wind monitoring) may mask real differences not captured by our present analysis. Laboratory experiments have suggested that a range of conifer litterbed characteristics, including species and bulk density, can affect heat fluxes and overall flammability [@cornwell2015; @wilson1990; @campbell-lochrie2021]. However, laboratory results can be challenging to relate to the field context, as detailed fuelbed measurements are seldom available at operational scales and complex natural forest fuelbeds are highly heterogeneous [@mulvaney2016]. In our models, deciduous observations helped increase the scope of models and showed that differences in ROS are relatively subtle between the major fuel types (conifer vs deciduous forests). However, no new data was provided beyond the range of the original FBP System D-1 spread model, which matches the noisy deciduous fire experiment dataset adequately.
-
-A small number of models stand out as superior than the others in terms of practical applicability, particularly in the operational context (Table 1). These are the models more likely to predict new observations within a reasonable accuracy range, e.g. +/- ~30% [@cruz2013]. Within the data range (*ISI* < 20; *ISI~sa~* < 25), the simplest and arguably best conifer model for closed natural stands is probably the *mc* and *WS~10~* power model m16, which predicts separate wind and litter moisture influences and had the best overall evaluation measures. A good model for conifer stands that allows for more flexibility for representing some stand condition variations (via the *ISI~sa~*), and is also likely more tolerant of extrapolation is m13. For some comparisons between broad fuel type classes or SFC levels, m18 (fuel type) or m9 (SFC) may have value, although both of these would benefit from additional validation or verification. There may also be value to an ensemble approach using combinations of these models, such as the mean values from ISI 5-15 conditions in Table 1. 
-
-### sROS and stand density 
-
-As wildfire hazard reduction treatments become more widespread, where stands with high CBH and low surface fuel loading are engineered to resist crown fire [e.g., @beverly2020; @rutherford2025], there is a need to estimate the effects of stand density on sROS under higher danger conditions. Although stand density class variables were not significant on their own in our tests, the models using *ISI~sa~* do account for some density differences. This allows for some ability to represent, for instance, forest thinning treatments, where physical modelling studies have suggested that reducing stand density can increase surface ROS [e.g., @parsons2018; @marshall2020]. However, the effects of such differences in the present sROS models (e.g., m13, m9) are relatively small as the only relationship being simulated is on fuel moisture via the *mc~sa~* density categories - 'Dense' (D), 'Moderate' (M), or 'Light' (L) [@wotton2007], tentatively interpreted as closure levels of \> 60 %, 45-60 %, and < 45 %, respectively [@perrakis2023]. Expected changes due to heightened in-stand winds are not represented. More significant density changes (e.g. from harvesting or post-fire mortality) are unlikely to be adequately represented by the categories in the *mc~sa~* and in models such as m9 or m13.
-
-For example, in a pine stand under FFMC 92, DMC 120, WS~10~=15 km h^-1^ conditions in summer, decreasing density from D to M or L would result in an increase from 3.5 to 3.7 to 4.6 m min^-1^, respectively, using Model 9 (assuming SFC of 1.5 kg m^-2^): a maximum density-dependent difference ($\Delta$) of 1.1 m min^-1^. Varying SFC between 0.5 and 3.5 kg m-2 could further stretch $\Delta$ to 1.8 m min^-1^, holding weather indices constant. This is a relatively small difference for capturing this wide range of SFC and density conditions, such as tree density reductions of 70-80% which are common in hazard reduction treatments [@prichard2010; @hirsch1999]. The present models are likely most appropriate for moderately open to closed conifer stands; a lower limit for 'Light' crown closure would likely to be near 15-20 %, the density of the more open PPDF and jack pine experiment stands. In very open forests and parkland or savannah-type stand structure (closure < ~20 %), much greater in-stand wind speed would be expected [@albini1979; @moon2019] and might support significantly faster ROS than appears in our data.
-
-
-### Expected accuracy
-
-In addition to MAE and MAPE values (Table 1), quantiles can reveal the expected error associated with each model during normal use across a range of conditions. Table 2 shows the mean and 90th quantile absolute error (MAE, Q90AE, respectively) and absolute percentage error (MAPE, Q90APE, respectively) using the example of Model 9, with $sROS=f(ISI_{sa}, SFC)$. Since there appeared to be a difference between the over- and under-prediction error potential at lower versus higher fire danger levels (e.g., Fig. 4), these categories are shown for *ISI~sa~* values above and below 12. Thus, sROS errors of 1-2 m min^-1^ (Table 3) should be expected at *ISI~sa~* \< 12; and larger errors of perhaps 2-4 m min^-1^ (MAE and Q90AE of 1.7 – 3.5) may be expected in real world use at *ISI~sa~* of 12 – 25. In approximate percentage terms, underprediction by 30-60 %, and overprediction by 70-170 % is to be expected with these models. This degree of error is likely acceptable for operational use considering the orders of magnitude of variation in overall fire ROS (e.g., Fig. 2). 
 
 ```{r}
-exp.acc
+#Table 2
+valid.error.df
+
+#Table 3
+tab3
 ```
-*Caption: Table 2. Expected model accuracy, Model m9, using ISI~sa~ and SFC. MAE, Q90AE, MAPE, and Q90APE are Mean Absolute Error (m min^-1^), 90th quantile Absolute Error (m min^-1^), Mean Absolute Percent Error, and 90th quantile Absolute Percent Error, respectively. *
 
 
-While it may be inappropriate to compare the performance of fitted models in their native dataset with that of supposedly independently-derived models, it is apparent that some of the FBP-era models performed very poorly in predicting surface ROS (Table 1). Negative ER2 values and MAPE of 150 – 380 % suggest that the C-4s and C-6s models perform worse than a null model using only the mean of all observations. These models are therefore not recommended for predicting surface fire behaviour.
-
-### Limitations and final suggestions
-
-As noted, the major limitation of these ROS models and underlying data dataset are the paucity of observations at higher danger conditions (*WS~10~* or *ISI*). For improving empirical models, there is no substitute for additional high quality observations. Surface fire observations spreading under high indices would necessarily have high LCBH and-or low SFC; else they would be expected to exhibit crown fire behaviour. Additional surface fire observations under such conditions (high wind, low moisture) are unlikely to come from experimental burning, but could be detected from opportunistic imaging of spreading wildfires [e.g., @hart2021; @valero2018], such as from fires in tall pine or Douglas-fir stands with CBH \> 10 m [@perrakis2025]. 
-
-Under very low danger conditions (e.g., FFMC \< 75 or ISI \< 1), ignition in needle fuel substrates becomes highly unlikely [@beverly2007; @nadeem2020], so ROS is a minimal concern until drier and windier conditions arrive. Under such conditions, these models may overpredict fire spread, but this is likely a minor concern given the low estimated ROS values. For the best compromise between performance and flexibility and general use, we believe the m13 model may be the most useful for boreal and sub-boreal conifer stands. The other recommended models are suited to more specific comparisons, as discussed. In particular, the m18 model used for PPDF stands should only be used with great caution; see Appendices A and D for further discussion and specifics on the PPDF observations. 
-
-Finally, the M20 model is presented in the same vein as the Cruz and Alexander '10% rule' [@cruz2019] and '20% rule' [@cruz2022a] models - as an approximate value suitable for mental arithmetic and rapid field use. The model with slope of $\beta_1 =0.20$ offers a simple and rapid approximation of the *WS~10~* - sROS relationship, easily calculated from wind speed forecasts in multiples of 5 km h^-1^ (15, 20, 25, etc.); it should perform adequately for *WS~10~* < 30 km h^-1^ or so. Importantly, the unit difference (km h^-1^ vs m min^-1^) is critical in understanding this model for proper usage; an exact analogy with, for instance, the 10% rule [@cruz2019] would suggest calling this the '1.2 % rule' model, based on *WS~10~* with identical units. This also results an additional finding of interest: on average, experimental conifer crown fires in Canada are about 7 times faster than experimental surface fires under similar wind speeds. This is calculated based on the approximation for crown fire ROS as 8.4 % of the *WS~10~* [@cruz2019] and the M20 sROS model slope (8.4/1.2=7). The corollary to this is that fuel treatments (such as pruning or removal of ladder fuels) that alter potential fire behaviour from crown fire to surface fire can theoretically reduce ROS by 6/7, or about 86%. This is a very simple heuristic-based finding, but may prove to be a useful point of communication. Notably, this simple assessment does not discriminate between passive crown fire and much higher active crown fire ROS, which depend on *WS* and canopy fuel characteristics [@vanwagner1977; @cruz2005; @cruz2019], as well as additional atmospheric variables and interactions.  
-
-It is expected that the quality and quantity of source data will improve over time, allowing for periodic reanalysis and improvement of these models.
-
-
-## 6. References
-
-::: {#refs}
-:::
-
-## 7. Appendices
-
-### Appendix A: Fires in Ponderosa Pine-Douglas-fir stands in BC
-
-Seven\* experimental fires were conducted in open Ponderosa pine-Douglas-fir forest stands in the Lower Dewdrop Range near Kamloops, British Columbia, in 1978-79. These fires were well documented in theses by Nyberg (plots 1-6) [@nyberg1979] and Smaill (plot 9) [@smaill1980]. Summary information and photographs were incorporated into the FBP System C-7 fuel type, where these data were combined with several wildfire observations to fit and estimate the various fuel type functions and parameters [@forestrycanadafiredangergroup1992; @degroot1993].  
-
-The Lower Dewdrop PPDF observations were reanalyzed from the original document records in order to merge these fires into the modelling database with common units and analysis methods. Stand structure at the Lower Dewdrop consisted of a low density Ponderosa pine-dominated overstory and mostly herbaceous understory, with mean canopy closure of approximately 32 %. Litter and duff cover were described as light and patchy [@nyberg1979]. 
-
-#### Surface fuel consumption
-
-In the FBP System database, surface fuel consumption (SFC) was reported for only one observation (Plot 9), with a very high total SFC value of 5.3 kg m^-2^, dominated by \> 5 kg m^-2^ of woody fuel consumption. The original SFC estimate for Plot 9 included consumption of all downed woody fuels, including from large diameter coarse woody debris (CWD; \> 7.6 cm). While methodologically consistent with other FBP experimental burns [@stocks1987b; @stocks1989], the Plot 9 CWD consumption represents the great majority of the total SFC and represents an outlier compared to other FBP System experiments. For instance, the mean CWD proportion of SFC at the Ontario Kenshoe Lake and Sharpsand Creek sites was 9.2 % [c.f. @stocks1987b; @stocks1989], significantly different from the 50.2 % proportion of consumption at Dewdrop (Mann-Whitney U-test: p \< 0.001). The difference is explained by both higher seasonal drought conditions during the Dewdrop burns (mean Drought Code (DC): 394 at Dewdrop vs 111 at Kenshoe Lake and 161 at Sharpsand; see @vanwagner1987 for DC description), and probably the overall frequency of larger diameter standing trees at Dewdrop, the source of the CWD (\> 17 % of trees in the '\>25 cm' DBH class; cf. [@nyberg1979]); compared with, e.g. \~ 1 % of trees in the '\> 23 cm' DBH class at Kenshoe Lake ('White River'); [@walker1975]).
-
-Including contributions from CWD in surface fires is somewhat at odds with current understanding of flame front dynamics. Consumption studies suggest that most CWD consumption in PPDF stands occurs during post-frontal smoldering rather than during flaming combustion [@monsanto2008; @brown2003; @ottmar2014]. The high SFC at Dewdrop from smoldering CWD could therefore overpredict fire intensity as well as crown fire tendency [@vanwagner1977; @perrakis2023]. To compensate, new SFC values at Dewdrop were calculated excluding the CWD contribution. The updated SFC included only consumption from finer fuels (grass and herbs, litter, duff, and woody debris \< 7.6 cm) and resulted in a new (notably lower: 1.95 kg m^-2^) value for Plot 9.\*\* SFC values calculated using the same methods for Plots 1-6 yielded 0.50 – 1.42 kg m^-2^.
-
-#### Seasonal climate and herbaceous curing
-
-The climate during the 1978 fire season may have also been somewhat anomalous, influencing moisture and fire behaviour during the Dewdrop experiments. Measurable rainfall was received at the Dewdrop weather station nearly weekly from April-August [@nyberg1979], an unusual occurrence in this summer-dry climate. Consequently, understory vegetation remained relatively green during the experimental fires. Relative proportions of live and dead grass and forb biomass were used to calculate percent curing values (*C*) for these observations, in the same manner as used in Australian and Canadian grass fire models [@cheney1998; @wotton2009]: 
 $$C = \frac {GB_D} {(GB_D + GB_L)} \cdot 100 $$ 
-[Eq.A1], where % *C* is the curing (%), and *GB~D~* and *GB~L~* represent dead and live grass and forb biomass (kg m^-2^), respectively. Using mean values from experimental and control plot sampling on each given date [@nyberg1979] gave % *C* values of 56-66 for Plots 1-6. The curing factor, *CF* was then calculated using the simple FBP System grass curing function that combines a gradual exponential rise at low *C* levels with a linear function at higher curing [@wotton2009]:
+[Eq.A1]
+
+
 $$
 CF=0.005 \cdot (exp(0.061C)-1)  \ \ \ \ \    ,\  C<58.8
 $$
@@ -2502,38 +2354,16 @@ $$
 CF=0.176 +0.02 \cdot (C-58.8) \ \ \ \ \ , \ C \ge 58.8
 $$
 [eq. A2b]
-For Plot 9, reported values are unfortunately less explicit between live and dead biomass [@smaill1980] and equation [A1] could not be used. Based on the slightly lower overall grass moisture value (22.7 %) and late season date, % C for that plot was estimated at 80%.
 
-#### Modelling PPDF fires
-
-As noted in the main text, we calculated an estimated 95% C ROS for these fires based on two assumptions: 1) detrending of the measured and estimated herbaceous curing values noted above, and 2) that these stands would be affected by herbaceous curing half as much as a true grassland, due to the significant influence from other dead fine fuels (mostly litter and fine woody debris).  This new modified value was calculated as *ROS'* using the following modified curing equation: 
 
 $$ ROS'=\frac {ROS_0}{2} \cdot \left[ {1 + \frac {cf(95)} {cf(C)}} \right]  $$
-[Eq.A3], where *ROS~0~* represents the observed rate of spread with measured curing *C*, and *cf(C)* and *cf(95)* represent the calculated curing factors [@wotton2009] at measured *C* values and 95% *C*, respectively. *ROS'* values for these seven PPDF fires were then used in fitting certain models.
+[Eq.A3]
 
-These analyses allowed us to incorporate the dry PPDF Dewdrop experimental fires in our surface fire models (AGG data). This allowed the fitting of a very tentative PPDF sROS model for the 95% cured condition, in the form of the m18 model with the PPDF fuel type category. Because of the significant assumptions, this model should only be used with great caution; actual ROS values in cured-grass PPDF stands may be higher or lower than those estimated using the m18 model with the PPDF fuel type. While a more generalized sROS model for the PPDF fuel type that incorporates variable grass curing levels would clearly be useful, the present data are insufficient for this purpose.  
-
-\*Plot numbers 1–6, burned in 1978, are described by [@nyberg1979]. Plot 9, burned in 1979, is described by [@smaill1980]. Plot 8 from the same site was apparently burned in 1980, but no further description or details have been located.
-
-\*\*SFC estimates represent the differences between pre-burn and post-burn fuel loading, including contributions from woody fuels, grasses and forbs, and litter (the site featured negligible duff quantities). Estimating litter consumption values required an estimate of pre-burn litter depth, which was not reported but was instead taken from Ducherer et al. [@ducherer2009], a later series of experiments at a nearby site, \< 5 km away. The mean litter depth from control sites across all years and canopy positions: 3.3 cm).
-
-### Supp Mat1: Matrix of predictors for model building
-
-Table A1 shows the ranking of various predictors in the 'extensive' model building search. The best 1-5 variable (v) models were most likely to contain ISI~sa~^2^ (1 v) and ISI^2^ (2 v); for 3-5 variable models, ISI^2^ was tied with other variables, as indicated, for best ranking. 
-
-*Table A1. Ranking of predictor variables in model-building.*
-
-```{r}
-t.a1
-```
-
-### Appendix B: Final model coefficients
-Table A1 shows the full table of coefficients and statistics for all newly fitted models presented in the main text. Efron's R-squared values are also shown as an overall indicator of model performance. As an assigned (not fitted) parameter model, the M20 model has no associated statistics except ER2.
 
 ###[Table A1]
 
 ```{r label=FinalMods, echo=FALSE, warnings=FALSE}
-#Table A2 - final mod coefficients
+#Table A1 - final mod coefficients
 #build table of coefficients for all final models in 
 #acc.tab4 (including c6s, c4s, etc.)
 
@@ -2589,36 +2419,20 @@ m20.er2 <- ef.r.squared(actual=act.m20, pred=pred.m20)
 #add m20 to mod parameter table
 m20.df <- data.frame(Model='m20', Term='ws', Estimate=0.2, ER2=round(m20.er2, 3))
 
+
+
+
+###Appendix B, Table A1
 tab.a1 <- bind_rows(mod.params.df, m20.df)
 
 #save to .csv
 #write.csv(tab.a1, 'c:/Dan/_Remote_projects/ccp-sROS2/Tables/TA2.csv')
-
-# 
-# #Add ER2 values to df - hard
-# t.a2 <- mutate(mod.params.df2, 
-#         ER2=ifelse(substr(Model, 1, 1)=='.',
-#                      'NA', allmod.vec))
-
+#Looks like I was confused over TA2 vs TA2
 ```
 *Caption: Table A2. Estimates and statistics for the full list of fitted models. See Table 1 for model comparisons and evaluation metrics). For Model 18, fuel types must be input using 'one-hot' encoding, where ftp=1 for cured PPDF stands, ftd=1 for deciduous stands, and the default (ftp=0, ftd=0) represents boreal conifer stands. *
 
-### Supp Mat2: Extended SFC and fuel type model estimates - not used
 
-Extended ROS predictions were compared for the three aggregated data models with two predictors, Models m7, m9 and m18: *ISI* (or *ISI~sa~*) and *SFC,* and *ISI* and fuel type (Table A3). SFC-based models used a *sqrt(SFC)* term, which performed slightly better (*ISI*: Efron's R^2^=`r ef.sfc.mod1 %>% round(4)`); *ISI~sa~*: Efron's R^2^=`r ef.sfc.mod2 %>% round(4)`) than an untransformed *SFC* term (*ISI*: `r ef.sfc.mod10 %>% round(4)` ; *ISI~sa~*: `r ef.sfc.mod20 %>% round(4)` , respectively).
-
-The fuel type comparisons use Model 18, a model based on the sigmoidal (oblique asymptote) *ISI* term with an added FT categorical factor for boreal conifer (default), deciduous (mainly spring fires in aspen), or Ponderosa pine - Douglas-fir in the transformed 95%-cured condition.  The FT variable is a main effect factor with no interaction with ISI; therefore, predicted ROS in PPDF stands is consistently 2.7 m min-1 higher than boreal conifer stands, and 3.4 m min-1 higher than deciduous stands for a given ISI. This is somewhat illogical at very low ISI values (e.g., at ISI 1, m18 predicts ROS of -0.71 m min-1 in deciduous, 0.02 m min-1 in boreal conifer, and 2.72 m min-1 in PPDF stands), and perhaps questionable at high ISI values, where the difference becomes very minor. As noted in Appendix A, this model should only be used with great caution for cured PPDF stands, given the small number of observations and uncertain assumptions used to estimate the transformed ROS.  
-
-###[Table A3 - extended SFC; M7, M9, M18]-not used
-
-```{r label=ExtSFC, echo=FALSE}
-
-extended.sfc.final
-```
-
-*Caption: Table A3. Extended predictions for models 7 and 9, using varying values of predicted Surface Fuel Consumption (SFC; Models 7 and 9) from 0.7 kg m^-2^ to 5.0 kg m^-2^, fuel types (FT; Model 18) Deciduous (Decid), Conifer (Con) or Ponderosa pine-Douglas-fir (PPDF, adjusted to 95% cured), and ISI or ISI~sa~ values from 5 to 15.*
-
-###Data export for Fire paper
+###Data export for Fire paper - Supplemental Material
 
 ```{r label=Raw data tables, echo=FALSE}
 #Supplementary Tables S1 (main conifer data), S2 (decid data)
@@ -2637,9 +2451,12 @@ Tabs1 <- s.fires.agg %>% select(fire, ROS, ws, FFMC, DMC, DC, ISI, BUI, FWI, Dat
          mcsa.se=MC.SA_season, mcsa.de=MC.SA_dens, mcsa.st=MC.SA_stand) %>%
   bind_rows(s.deleted)
 
+
+#Table S1
 #write.csv(Tabs1, './files/Tabs1.csv')
 
 #validation
+#Table S2
 Tabs2 <- valid2 %>%
   mutate(mc.FFMC=round(mc.FFMC, 2)) %>%
   select(Source, Fire=Plot, ROS, ROS.adj=ROS2, WS10=WS, FFMC, mc.FFMC, FT)
