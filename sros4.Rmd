@@ -1,0 +1,2649 @@
+---
+title: "Simple spread models for understory surface fires"
+author: "D.D.B. Perrakis, N.J.R. Hebda, and S.W. Taylor"
+output:
+  word_document: 
+    fig_width: 6.3
+    fig_height: 6.3
+  pdf_document: default
+bibliography: 'C:/Dan/Zotero/My library.bib'
+csl: "multidisciplinary-digital-publishing-institute.csl"
+---
+### [Setup]
+```{r setup, include=FALSE}
+.libPaths("C:/Dan/RPackages")
+
+knitr::opts_chunk$set(echo = TRUE,root.dir = 'c:/Dan/_Remote_projects/ccp-sROS2')
+
+#setwd("c:/Dan/_Remote_projects/ccp-sROS/files")
+
+.libPaths("C:/Dan/RPackages")
+
+library(tidyverse)
+library(broom)
+
+#Get data frame, ready to query 
+#Import data frame
+fd <- read.csv('./files/fire_data_2026.csv')  # with corrected SFC from McRae, Sharp p#16 to sharp.th, PNFI R5 MC.SA, Dewdrop SFC corrected Feb 2026
+
+#FWI and moisture functions 
+load(file='./files/wbmc5.rda')
+load(file='./files/mcF.rda')
+load(file='./files/ISI.rda')
+load(file='./files/gr-cf.rda')
+
+#set variables for modelling
+fd4 <- mutate(fd, 
+              CFI=CFI1, #lower CFI only for multi-story stands
+              FSG=FSG1)  #same for FSG
+
+#Deciduous data
+#d1.fires <- read.csv('./files/fire_data_d1_apr2024.csv')
+d1.fires <- read.csv('./files/fire_data_d1_2026.csv')
+
+#d1.den2 <- d1.fires %>% mutate(MC.SA_dens=2)
+
+# d1.test <- mutate(rowwise(d1.den2), 
+#                   MC.SA=wbmc5(FFMC, DMC, MC.SA_stand,
+#                                MC.SA_dens, MC.SA_season)) %>%
+#   as.data.frame()
+
+#Add FBP database missing VW fires: 2 C4, 2 C5
+#Wildfires: GL-A (C3), Gwatkin Lk Aspen (D1), Carp Lk PNFI (C5)
+#PNFI new experimental fires were similar to C4 and C5
+s.miss0 <- data.frame(num=131:134, 
+                      fire=c('PNFI #1 13 yr ONT',
+                             'PNFI #2 12 yr ONT',
+                             'PNFI RW #1-41-2', 
+                             'Carp Lk PNFI WF QC'),
+                     CFI1=0, Fire.type='S', 
+                     ROS=c(7.6, 4.3, 3, 7.5),
+                     SFC=c(NA, 0.59, NA, NA), #dont estimate SFC
+                     CFC=c(0, 1.0, 0, 0), 
+                     Date=c('1977-05-19', '1976-08-04', 
+                            '1976-05-10', '1963-07-03') %>% ymd(),
+      ws=c(19, 10, 18, 25),
+      FFMC=c(91.7, 89.9, 90.4, 90.7), 
+      MC.FFMC=mcF(c(91.7, 89.9, 90.4, 90.7)),
+      ISI=c(14.2, 7, 11.2, 16.7), 
+      DMC=c(57, 26, 20, 45), 
+      DC=c(107, 276, 86, 81), 
+      BUI=c(57, 42, 25, 45), 
+      MC.SA_season=c(1, 2, 1, 2), 
+      MC.SA_dens=2, 
+      MC.SA_stand=4, 
+      FT='Con', #all 4 considered pine stands (conifer type)
+      ExpProject=c('PNFI (JP)', 'PNFI (JP)', 'PFNI (WRP)', 'PNFI (WRP)')) 
+
+#with mcsa values for the first two C4 PNFI fires
+s.miss <- mutate(rowwise(s.miss0), 
+                 MC.SA=wbmc5(FFMC, DMC, MC.SA_stand, 
+                             MC.SA_dens, MC.SA_season)) %>%
+                 as.data.frame() 
+
+#Combine conifer data with D1, missing PNFI fires
+fd.all <- bind_rows(fd4 %>% select(
+  num:RH, Grass.Cure, Plot.Wd) %>%
+    mutate(Date=ymd(Date)), 
+  d1.fires %>% select(num:RH, Grass.Cure, Plot.Wd) %>% # d1.fires
+    mutate(Date=ymd(Date)),
+  s.miss) 
+
+```
+
+## Abstract
+
+Surface fire frequently occurs beneath the canopy of North American forests under moderate wind speed and moisture deficit conditions. Surface rate of spread (sROS) models can provide guidance for suppression crews and can be incorporated into fire management tools such as fire growth modelling systems. We used a database of primarily Canadian experimental surface fires in conifer and deciduous stands from multiple sites (*N*=51-93) to fit empirical sROS models for operational use and compare with pre-existing models. Various predictor combinations were tested based on Canadian Fire Weather Index (FWI) System components and variants, estimated fuel consumption, and fuel type classes. Models were evaluated using standard metrics including mean absolute error and pseudo r-squared. The simplest model finds surface ROS equal to 1.2 % of the open wind speed, 1/7 the speed of crown fire spread under similar wind conditions. The best-performing sROS models performed notably better than pre-existing options, with sigmoidal responses to wind and litter moisture variables, including the Initial Spread Index (*ISI*) or variants. Various models were presented for different predictor combinations. Estimated accuracy was +/- 2–4 m min^-1^ within the range of data. These models are suitable for many applications, including operational forecasting and designing hazard reduction treatments.
+
+### [Process - get SF data]
+
+```{r label=site.indexes, echo=FALSE, message=FALSE}
+
+#Index numbers for different sites
+porters <- filter(fd4, str_detect(fire, "PORTER")) %>% pull(num)
+sc <- filter(fd4, str_detect(fire, "PNFI SC")) %>% pull(num) #south corner fire is low dens.
+pg.low <- filter(fd4, str_detect(fire, "PRINCE")) %>%
+  filter(str_detect(fire, "# 4")) %>% pull(num)   #select shorter stands at PG site only
+pg.high <- filter(fd4, str_detect(fire, "PRINCE")) %>% 
+  filter(str_detect(fire, "# 1")) %>% pull(num)
+kenshoe <- filter(fd4, str_detect(fire, "KENSHOE")) %>% pull(num)
+sharp <- filter(fd4, str_detect(ExpProject, "Sharpsand IM")) %>% pull(num)  #original Sharpsand Immature stands only
+sharp.th <- filter(fd4, str_detect(ExpProject, "Sharpsand TH")) %>% pull(num)
+sharp.sm <- filter(fd4, str_detect(ExpProject, "Sharpsand SM")) %>% pull(num)
+rp <- filter(fd4, str_detect(fire, "PNFI RP")) %>% pull(num)
+darwin <- filter(fd4, str_detect(fire, "DARWIN")) %>% pull(num)  #1, 2, 6, 7 are  low density plots
+darwin.low <- c(66, 67, 90, 91)
+bigfish <- filter(fd4, str_detect(fire, "BIG FISH")) %>% pull(num)
+icfme <- 77:87 #order is A, 1, 2, 3, 4, 5, 6, 7, 8a, 8b, 9; fixed in icfme process
+icfme.hd <- c(77:79, 82:87)  #all but p3, p4
+#archer <- 109:117
+pelican <- 109:110  #Changed for Mar2023; was 123-124
+#fpft <- c(119:122, 125:126)
+dewdrop <- filter(fd4, str_detect(ExpProject, 'Dewdrop')) %>% pull(num)
+carrot <- filter(fd4, str_detect(ExpProject, 'Carrot')) %>% pull(num)
+
+#function to calculate isi.m
+isi.mcsa <- function(mcsa, ws) {
+  m=mcsa
+  f_w= exp(0.05039*ws)
+  f_f= (91.9*exp(-0.1386*m))*(1+(m^5.31)/(4.93*10^7))
+  return(0.208*f_w*f_f)
+}
+
+#surface fires - extract all CFI1==0, calculate isi.m, assign FT
+s.fires0 <- fd.all %>% filter(CFI1==0)
+
+s.fires <- mutate(rowwise(s.fires0), 
+                  MC.SA=wbmc5(ffmc=FFMC, dmc=DMC, stand=MC.SA_stand,
+                              density=MC.SA_dens, season=MC.SA_season),
+                  isi.m=isi.mcsa(mc=MC.SA, ws=ws)) %>% #get ISI using MC.SA
+#  filter(CFI1==0) %>% 
+  select(-CFI2) %>%
+  mutate(FT=as.factor(case_when(
+           str_detect(ExpProject, 'D1') ~ 'Decid',
+           str_detect(ExpProject, 'Dewdrop') ~ 'PPDF',
+           TRUE ~ 'Con'))
+         ) %>%
+  ungroup() %>% as.data.frame()
+  
+s.fires2 <- s.fires   #bind_rows(s.fires, s.miss)
+
+```
+
+### [Fit main SF models and PPDF]
+
+```{r label=sROS, echo=FALSE, message=FALSE, warning=FALSE}
+#ROS models 
+
+#Original unaltered conifer SF only - excludes D1, PPDF fires
+s.orig.con <- filter(s.fires2, FT=='Con') 
+
+#conifer-only isi.mcsa^2 ROS model
+m4.con.lm.mod <- lm(data=s.orig.con, formula=ROS~I(isi.m^2)-1)
+
+#conifer-only ISI^2 model
+m3.con.ISI.mod <- lm(data=s.orig.con, formula=ROS~I(ISI^2)-1)
+#keeper 
+#use for testing fuel type significance
+
+fun.m3 <- function(isi) {
+  predict(m3.con.ISI.mod, newdata=list(ISI=isi))
+}
+
+#prediction function for simple lm using isi.m
+fun.m4 <- function(isim) {
+  predict(m4.con.lm.mod, newdata=list(isi.m=isim))
+}
+
+#Noted - fires with some torching seem to be anomalous
+#Exceptions: fires with torching, CFC >1
+torch <- filter(s.fires, CFC > 0.2 | num==48) %>%
+  mutate(FT='Torch')  #using this in fuel type variable for graphs
+
+wildfire.nums <- c(68, 69, 76, 134, 232) #GL-A, GL-B, PL, CarpL, GL-aspen
+
+wildfires <- filter(s.fires2, num %in% wildfire.nums) %>%
+  mutate(WF=1, ROSc=ROS)
+
+#filter out fires with CFC; somewhat anomalous
+#first convert all NA CFC values to 0
+s.fires3 <- s.fires2 %>% 
+  mutate(
+    CFC=ifelse(num==48, 0.2, CFC),   #assume R3 torching based on VW68
+    CFC=ifelse(is.na(CFC), 0, CFC)) %>% #assume CFC NA means 0 CFC
+  filter(CFC <= 0.2) #filter fires with nonzero CFC
+
+#Curing and C7 fires - estimate ROS under 'fully cured' condition
+ppdf <- filter(s.fires3, num %in% dewdrop) 
+ppdf$Grass.Cure[8] <- 80 #Johnson exp fire 9; best value after tests
+#Sept 17 fire, wet year
+
+ppdf$Grass.Cure[7] <- mean(ppdf$Grass.Cure[c(1:6,8)]) %>% round(0) 
+#set dewdrop Fire 9 to 80, then take mean Gr.Cur for Fire 8.
+#63 (was 64 previously)
+
+ppdf.cur <- ppdf %>% pull(Grass.Cure)
+
+c7.fullcuring <- 95  #fully cured is this % C
+fc.cf <- gr.cf(c7.fullcuring)
+
+#grass curing function
+#0.5 actual ROS plus 0.5 of 'full curing' ROS if it was all grass
+
+s.fires.mod0 <- s.fires3
+
+#SFC NA for fire 8 (previously estimated) - no published info exc. FBP database
+s.fires.mod0$SFC[which(str_detect(s.fires.mod0$fire, 'JOHNSON EXP FIRE 8'))] <- NA
+
+#replace all Dewdrop curing with fixed values
+s.fires.mod0$Grass.Cure[which(s.fires.mod0$num %in% dewdrop)] <- ppdf.cur
+
+#s.fires.agg:
+#dataset with both original and ROS' modified cured grass ROS
+#ROS is original
+#ROSc is cured version
+
+s.fires.agg <- s.fires.mod0 %>%
+  mutate(CF=gr.cf(curing=Grass.Cure),  #calculate curing factor
+         ROSc=ifelse(is.na(Grass.Cure), ROS,  #most fires- no %C, unchanged
+            ROS/2+ROS*fc.cf*(1/CF)/2))   #obs with %c are curing-adjusted
+#ROSc is half from original, half increased using inverse of curing factor
+#ROS is original (lower PPDF values)
+
+#So far these models involve - 
+# - Cutting out data with CFC > 1
+# - 'Detrending' PIPO fires to simulate high grass curing, half
+# - including substantial percentage of D1 fires
+
+#linear model using ISI^2
+m6.sros.ISI2.mod <- lm(ROS ~ I(ISI^2)-1, data=s.fires.agg)
+m6c <- lm(ROSc ~ I(ISI^2)-1, data=s.fires.agg)
+
+#lm using isi.m^2
+m8.sros.isim2.mod <- lm(ROS ~ I(isi.m^2)-1, data=s.fires.agg)
+m8c <- lm(ROSc ~ I(isi.m^2)-1, data=s.fires.agg)
+
+#to here continue fixing all s.fires.mod to s.fires.agg or ROSc ~ ., data=s.fires.agg
+
+fun.m8 <- function(isim) {
+  predict(m8.sros.isim2.mod, newdata=data.frame(isi.m=isim))
+}
+
+fun.m8c <- function(isim) {
+  predict(m8c, newdata=data.frame(isi.m=isim))
+}
+
+#lm using isi.m AND SFC - best simple model overall
+#original - not cured
+m9.sros.isim2SFC.mod <- lm(ROS ~ I(isi.m^2) + sqrt(SFC)-1, 
+                        data=s.fires.agg)
+
+#Cured PPDF conditions - better performance
+m9c <- lm(ROSc ~ I(isi.m^2) + sqrt(SFC)-1, 
+                        data=s.fires.agg)
+
+#similar model with ISI (sros.ISI2SFC.mod) is also good, but not as good
+m7.sros.ISI2SFC.mod <- lm(ROS ~ I(ISI^2) + sqrt(SFC) - 1, 
+                       data=s.fires.agg)
+
+m7c <- lm(ROSc ~ I(ISI^2) + sqrt(SFC) - 1, 
+                       data=s.fires.agg)
+
+fun.m9c <- function(isim, sfc) {
+  predict(m9c, newdata=list(isi.m=isim, SFC=sfc))
+}
+
+```
+
+###[FBP/VW functions]
+
+```{r label=FBPfuns, echo=FALSE, message=FALSE, warning=FALSE}
+#FBP/Van Wagner models:
+c6s <- function(isi) {
+  ros=30 * (1-exp(-0.08*isi))^3
+  return(ros)
+}
+
+#vw 1993 surface model for c4 immature pine stands; changed to c4s
+#sf.vw93i
+c4s <- function(isi) {
+ 20*(1-exp(-0.2*isi))^5 
+}
+
+#vw 1993 surface model for c3 mature pine stands
+#sf.vw93m
+c3s <- function(isi) {
+ 15*(1-exp(-0.05*isi))^2 
+}
+
+#D1
+#sf.d1 
+d1 <- function(isi) {
+  30*(1-exp(-0.0232*isi))^1.6 
+}
+
+#c3 if needed
+c3 <- function(isi) {
+  110*(1-exp(-0.0444*isi))^3
+}
+```
+
+###[Fuel type models]
+
+```{r label=FuelTypeMods, echo=FALSE, message=FALSE, warning=FALSE}
+#Conifer obs only!
+###################
+#recall con.lm.mod and con.ISI.mod
+s.fires.con <- s.fires.agg %>% filter(FT=='Con') #
+
+#wind speed squared only -con
+m5.sros.ws2.mod <- lm(ROS ~ I(ws^2)-1, data=s.fires.con)
+m5c <- lm(ROSc ~ I(ws^2)-1, data=s.fires.con)
+
+#test for pine/spruce/other difference
+s.fires.con2 <- mutate(s.fires.con,  #was s.con2
+         FT2=str_extract(ExpProject, "\\([^()]*\\)"), #all inside ()
+                 FTsp=str_detect(FT2, 'S') %>% as.factor(),
+                 FT3=case_when(
+                   str_detect(FT2, '/') ~ 's',  #mix of pine /spruce
+                   str_detect(FT2, 'S') ~ 's',  #spruce only
+                   str_detect(FT2, '(JP)') ~ 'jp',  #jack pine only
+                   TRUE ~ 'op') %>% as.factor())  #other pines
+                 
+#test for sig. of Fuel type factors
+con.ft2 <- lm(ROS ~ I(ISI^2) + FTsp -1, data=s.fires.con2) #NS
+con.ft3 <- lm(ROS ~ I(ISI^2) + FT3 -1, data=s.fires.con2) 
+#FT3 is actually significant, with 'other pine sp' sig. lower ROS than jp
+#testing contrast:
+#emmeans_output <- emmeans(con.ft3, ~FT3)
+#multcomp::cld(emmeans_output, alpha=0.05, Letters=letters)
+#shows op <> jp (op=s and s=jp though)
+
+#summary(update(sros.ISI2SFC.mod, ~ I(ISI^2) + sqrt(SFC) + FT3 - 1, data=s.con2))
+#SFC models are NS when applied to conifer-only dataset; Fuel type then also 
+#becomes NS (P > 0.05)
+
+#Add function for ISI2SFC and ISI.mSFC models
+sf.isi2sfc.fun <- function(isi, sfc) {
+  predict(m7.sros.ISI2SFC.mod, newdata=list(ISI=isi, SFC=sfc)) %>% 
+    unname()
+}
+
+sf.isim2sfc.fun <- function(isim, sfc) {
+  predict(m9.sros.isim2SFC.mod, newdata=list(isi.m=isim, 
+                                          SFC=sfc)) %>%
+    unname()
+}
+
+#SFC=0.75
+sf.isim2sfc075.fun <- function(isim) {
+  sfc_vals=rep(0.75, length(isim))  #required for stat_function
+  predict(m9.sros.isim2SFC.mod, 
+          newdata=list(isi.m=isim, SFC=sfc_vals))
+}
+
+
+#SFC=1
+sf.isim2sfc1.fun <- function(isim) {
+  sfc_vals=rep(1, length(isim))  #required for stat_function
+  predict(m9.sros.isim2SFC.mod, 
+          newdata=list(isi.m=isim, SFC=sfc_vals))
+}
+
+#SFC=1.5
+sf.isim2sfc15.fun <- function(isim) {
+  sfc_vals=rep(1.5, length(isim))  #required for stat_function
+  predict(m9.sros.isim2SFC.mod, 
+          newdata=list(isi.m=isim, SFC=sfc_vals))
+}
+
+#SFC=3
+sf.isim2sfc3.fun <- function(isim) {
+  sfc_vals=rep(3.0, length(isim))  #required for stat_function
+  predict(m9.sros.isim2SFC.mod, 
+          newdata=list(isi.m=isim, SFC=sfc_vals))
+}
+
+#SFC=1.5 with ISI function
+sf.isi2sfc15.fun <- function(isi) {
+  sfc_vals=rep(1.5, length(isi))  #required for stat_function
+  predict(m7.sros.ISI2SFC.mod, 
+          newdata=list(ISI=isi, SFC=sfc_vals))
+}
+
+#Initial FT model 15 below
+
+#Fernandes sf (Fernandes et al. 2009) model for 
+#maritime pine stands based on ws, litter mc, fuel depth
+#Eq 6, for 0 slope case
+#not clear what height for ws measurements...
+sf.fernandes <- function(ws, mc, fd) {
+  ROS=0.773*ws^0.707*exp(-0.039*mc)*fd^0.188
+  return(ROS)
+}
+
+#Fix database to calc mcF and other missing features
+s.fires.agg2 <- mutate(s.fires.agg, FT=as.factor(FT),
+                       MC.FFMC=mcF(FFMC),
+                       SFC2=ifelse(is.na(SFC), 1, SFC))
+
+#make conifer the 'base' factor level for contrasts
+s.fires.agg2$FT <- relevel(s.fires.agg2$FT, ref='Con')
+
+sf.ftSFC <- lm(ROS ~ I(isi.m^2) + SFC + FT -1, 
+              data=s.fires.agg2) #SFC NS
+
+#orig PPDF
+sf.ftim2 <- lm(ROS ~ I(isi.m^2) + FT-1, 
+              data=s.fires.agg2) #FT sig., negative ROS for PPDF
+
+#cured
+sf.ftim.c <- lm(ROSc ~ I(isi.m^2) + FT-1, 
+              data=s.fires.agg2) #
+
+sf.ftim3 <- lm(ROS ~ I(isi.m^2) * FT-1, #with all FT interactions
+              data=s.fires.agg2) #highly sig., but interaction is messy
+
+m15x.sf.ftisi <- lm(ROS ~ ISI * FT -1, 
+              data=s.fires.agg2) #linear w/ interaction; use for ISI < 15
+#careful for ISI higher than that (PPDF is low)
+
+sf.ftisi2 <- lm(ROS ~ I(ISI^2) + FT -1, 
+              data=s.fires.agg2) #squared, no interaction
+
+sf.ftisi.c <- lm(ROSc ~ I(ISI^2) + FT -1, 
+              data=s.fires.agg2) #squared, no interaction - use this for contrasts
+
+sf.ftisi3 <- lm(ROS ~ I(ISI^2) * FT -1, 
+              data=s.fires.agg2) #ISI squared, with interaction
+
+#Multiple comparisons - Tukey test
+# require(emmeans)
+# 
+# emmeans_output <- emmeans(sf.ftisi, ~ FT)
+# emmeans_output <- emmeans(sf.ftisi2, ~ FT)
+
+# multcomp::cld(emmeans_output, alpha = 0.05, Letters = letters)
+# or
+# contrast(emmeans_output, method = "revpairwise", adjust = "tukey")
+
+#FT differences sig. (sf.ftisi only) 
+
+#Set dummy variables for FT categories
+s.fires.agg2$FT_P <- as.numeric(s.fires.agg$FT =='PPDF')
+s.fires.agg2$FT_D <- as.numeric(s.fires.agg$FT =='Decid')
+
+asy.slope1=0.15
+asy.yInt1=10
+  
+m18.agAsy.FT <-nls(data=s.fires.agg2, formula= #do not use
+    ROS ~ (asy.slope1 * ISI + asy.yInt1) * (1-exp(-b*ISI))^c +
+     aP*FT_P + aD*FT_D, start=list(b=0.1, c=3, aP=0, aD=0))
+##only aD sig for original ROS
+
+m18c.agAsy.FT <-nls(data=s.fires.agg2, formula= #fuel type model with cured ppdf
+    ROSc ~ (asy.slope1 * ISI + asy.yInt1) * (1-exp(-b*ISI))^c +
+     aP*FT_P + aD*FT_D, start=list(b=0.1, c=3, aP=0, aD=0))
+
+#pool con, orig ppdf data -> convert PPDF to Con
+s.fires.agg3 <- s.fires.agg2 %>%
+  mutate(FT2=ifelse(FT=='PPDF', 'Con', 'Decid')) #never corrected this, but not used
+
+m18mod.FT <-nls(data=s.fires.agg3, formula= #pooled con, ppdf; separate term for decid
+    ROS ~ (asy.slope1 * ISI + asy.yInt1) * (1-exp(-b*ISI))^c +
+     aD*FT_D, start=list(b=0.1, c=3, aD=-1))
+
+m18modsa.FT <-nls(data=s.fires.agg3, formula= #
+    ROS ~ (asy.slope1 * isi.m + asy.yInt1) * (1-exp(-b*isi.m))^c +
+     aD*FT_D, start=list(b=0.1, c=3, aD=-1))
+#NS
+
+# m18isimTest <- nls(data=s.fires.agg2, ROS ~ (asy.slope1 * isi.m + asy.yInt1) * (1-exp(-b*isi.m))^c + aP*FT_P + aD*FT_D, start=list(b=0.1, c=3, aP=0, aD=0))
+#similar model with isi.m NS for FT
+
+# fun.m18 <- function(isi, ftp=0, ftd=0) {  #do not use
+#   predict(m18.agAsy.FT, newdata=list(ISI=isi, FT_D=ftd, FT_P=ftp))
+# }
+
+fun.m18c <- function(isi, ftp=0, ftd=0) {
+  predict(m18c.agAsy.FT, newdata=list(ISI=isi, FT_D=ftd, FT_P=ftp))
+}
+
+fun.m18mod <- function(isi, ftd=0) {
+  predict(m18mod.FT, newdata=list(ISI=isi, FT_D=ftd))
+}
+
+
+#Use these for fuel type functions (m18c, m18mod)
+
+```
+
+### [Complex modelling attempts]
+
+```{r fancy modeling attempts, echo=FALSE}
+
+##Then try rpart models
+rp.mods <-rpart::rpart(ROS ~ ., data=s.fires.agg %>% 
+                  select(ROS, ws, FFMC, ISI, MC.SA, isi.m, SFC, FT),
+                  method='anova')
+#Hmmm. Tree models. Too complicated to make sense of
+
+#leaps
+#first make dataset with squared terms
+s.fires.squared <- s.fires.agg %>%
+  mutate(ws2=ws^2, 
+         ISI2=ISI^2,
+         isi.m2=isi.m^2,
+         SFC2=SFC^2,
+         SFC.sqrt=sqrt(SFC),
+#         FT=as.factor(FT),
+         MC.SA_dens=as.factor(MC.SA_dens)
+         ) %>%
+  select(ROS, ROSc, ws, ws2, FFMC, ISI, ISI2, MC.SA, isi.m, isi.m2, 
+         SFC, SFC.sqrt, FT, MC.SA_dens, DMC, MC.FFMC) #SFC2
+
+lp.mods <- leaps::regsubsets(ROS ~ ., 
+                             data=s.fires.squared, #force.out='DMC', 
+                             nbest=1, nvmax=4)
+
+lp.mods2 <- leaps::regsubsets(ROS ~ ., 
+                             data=s.fires.squared,
+                             method='exhaustive',
+                             nbest=3, nvmax=4) #intercept=FALSE
+
+lp.mods3 <- leaps::regsubsets(ROS ~ ., 
+                             data=s.fires.squared %>% select(-ROSc), 
+                             nbest=4, nvmax=5, 
+                             method = 'exhaustive') #,
+                            # intercept=FALSE)
+#used this one
+
+lp.mods3c <- leaps::regsubsets(ROSc ~ ., 
+                             data=s.fires.squared %>% select(-ROS), 
+                             nbest=4, nvmax=5, 
+                             method = 'exhaustive') #,
+#and this one
+
+#summary(lp.mods)
+
+best2 <- lm(ROS ~ isi.m2+MC.SA_dens -1, data=s.fires.squared)
+#density factor is illogical
+linisimmod <- lm(ROS ~ isi.m-1, data=s.fires.squared) #linear isi.m
+linwsfmmod <- lm(ROS ~ MC.SA + ws -1, data=s.fires.squared) #linear ws, mcSA
+
+isimmod <- lm(ROS~ isi.m2 -1, data=s.fires.squared) #isi.m squared
+wsfmmod <- lm(ROS~ MC.SA + ws2 -1, data=s.fires.squared) #ws2 + mcSA
+
+linisi <- lm(ROS ~ ISI-1, data=s.fires.squared) #linear ISI 
+linwsffmmod <- lm(ROS ~ ws + MC.FFMC -1, data=s.fires.squared) #lin ws, ffmc
+
+isimod <- lm(ROS ~ ISI2-1, data=s.fires.squared) #ISI squared
+wsffmmod <- lm(ROS ~ ws2 + MC.FFMC -1, data=s.fires.squared)  #ws squared and FFMC
+
+wsmod <- lm(ROS ~ ws2-1, data=s.fires.squared)
+linws <- lm(ROS ~ ws-1, data=s.fires.squared)
+
+#rcompanion::accuracy(isimmodel)
+
+#linear ISI_sa is better than ws + mcSA
+#ISI_sa2 is better than ws2 + mcSA
+
+#ISI2 is not clearly better or worse than ws2 + mcFFMC (ER2 and MAPE better, RMSE and MAE worse)
+#linear ISI is not clearly better or worse than ws + mcFFMC (ER2 better, RMSE, MAE and MAPE worse)
+
+#DMC factor was illogical, so excluded
+#'exhaustive' search for all var combinations revealed models dominated by isi.m2; alone (1 var), with FFMC (2), with FFMC and ISI(3), or with FFMC, ISI, ws2 (4). Gains compared with isi.m2 model alone are very slight, suggesting overfitting. 
+
+
+#con dataset with squared; originally s.orig -based, but now s.fires.agg -based.
+s.fires.cosquared <- s.fires.con %>% 
+  mutate(ws2=ws^2, 
+         ISI2=ISI^2,
+         isi.m2=isi.m^2,
+         SFC2=SFC^2,
+         SFC.sqrt=sqrt(SFC),
+         ) %>%
+  select(ROS, ws, ws2, FFMC, ISI, ISI2, MC.SA, isi.m, isi.m2, 
+         SFC, SFC2, SFC.sqrt, MC.SA_dens, DMC)
+
+lp.mods.con <- leaps::regsubsets(ROS ~ ., 
+                        data=s.fires.cosquared, force.out='DMC',
+                             nbest=3, nvmax=4, intercept=FALSE)  #DMC was bogus
+#DMC estimate again negative, so excluded
+#test MC.SA_season factor?
+
+best2c <- lm(ROS ~ ISI2 + ISI -1, data=s.fires.cosquared) #no good
+
+```
+
+### [graphs and functions]
+
+```{r label=graphs, echo=FALSE}
+#for graphing purposes, assign median SFC to all with no SFC
+#set all PPDF to PPDFo
+#this covers all is.na(SFC)==TRUE
+est.sfc <- s.fires.agg %>% 
+  filter(is.na(SFC)==TRUE) %>%
+  mutate(SFC=1, #overall mean SFC is 0.991
+         FT2=as.character(FT),
+         FT2=ifelse(FT=='PPDF', 'PPDF-CC', FT2) %>% as.factor()) #if FT is PPDF, then PPDFo, else keep) 
+
+s.graph <- bind_rows(s.fires.agg %>% 
+                       filter(!is.na(SFC)), 
+    est.sfc) %>% #data frame of all obs, including is.na(SFC)
+  mutate(FT2=as.character(FT)) %>%
+  mutate(FT2=ifelse(FT=='PPDF', 'PPDF-OC', FT2) %>% as.factor()) #if FT is PPDF, then PPDFo, else keep
+
+#remove PPDF
+
+# ppdf.orig <- s.fires3 %>% filter(!is.na(SFC) & FT=='PPDF') %>%
+#               full_join(est.sfc %>% filter(FT=='PPDF') %>% 
+#                           mutate(ROS=2.1)) #return to orig. ROS
+  
+col.levels <- c('Con'='red2',
+                'PPDF-CC'='blue4',
+                'Decid'='green3',
+                'PPDF-OC'='darkgray')
+
+fig4 <- ggplot(s.fires.agg2, 
+       aes(x=isi.m, y=ROSc)) +  #use ROSc for PPDF-CC blue
+  scale_fill_manual(
+    name='Fuel type',
+    values=col.levels, 
+    aesthetics=c('colour', 'fill')) +
+  geom_point(data=s.fires.agg2 %>% filter(FT=='Con'),
+             aes(fill=FT, size=SFC, colour=FT), shape=21, 
+             alpha=0.5) + #main fires BOCON
+  geom_point(data=s.fires.agg2 %>% filter(FT=='Decid'),
+             aes(fill=FT, size=SFC, colour=FT), shape=21, 
+             alpha=0.5) + #decid fires
+  geom_point(data=s.fires.agg2 %>% filter(FT=='PPDF') %>%
+               mutate(FT='PPDF-CC'),
+             aes(fill=FT, size=SFC, colour=FT), shape=21, 
+             alpha=0.5) + #adj. PPDF
+  geom_point(data=s.graph %>% filter(FT2=='PPDF-OC'), #PP
+             aes(y=ROS, size=SFC, fill=FT2, colour=FT2), shape=21, 
+             alpha=0.5) + #PPDF original ROS
+  geom_point(data=est.sfc, aes(fill=FT2, size=SFC), shape=21, 
+             colour='black', stroke=1, alpha=0.5) + #show fires with no SFC (blk rim)
+  geom_point(data=wildfires, colour='black', fill='black', size=1, 
+             shape=21) + #wildfires with sm black dots in middle
+#  geom_line(data=f.sfires, aes(x=fisim, y=fros1), colour='gray')+
+  theme_classic()
+#  stat_function(fun=sf.con.fun, colour='gray') +
+  #geom_text(x=28, y=sf.isim2sfc075.fun(28)+3, 
+  #          label='IsaSFC') +
+  
+
+#fig4
+
+#Graph with vw functions, ISI, orig and cured PPDF
+#new for revised paper
+fig6 <- ggplot(s.graph, 
+       aes(x=ISI, y=ROS)) + 
+  scale_colour_manual(values=col.levels, aesthetics = c('fill', 'colour')) +
+  geom_point(aes(colour=FT2, size=SFC), alpha=0.5) +    
+  geom_point(data=est.sfc, aes(size=SFC), colour='black', shape=21) +
+  geom_point(data=wildfires, colour='black', fill='black', size=1, 
+             shape=21) + #wildfires
+  #geom_line(data=f.sfires, aes(x=fisim, y=fros1), colour='gray') + #IsaSFC model
+#  stat_function(fun=sf.axbisi.fun, color='grey') +
+  stat_function(fun=c4s, color='gray', linetype='dashed') +
+  stat_function(fun=c3s, color='gray', linetype='dashed') +
+  stat_function(fun=c6s, color='gray', linetype='dashed') +
+   # geom_text(x=21, y=c6s(21)-1, label='C6s') +
+  theme_classic()
+
+#fig6
+
+```
+
+### [Fig1]
+
+```{r label=Fig1, message=FALSE, echo=FALSE}
+
+fig1 <- ggplot(data=s.fires, aes(x=ISI, y=ROS)) +
+  stat_function(fun=c6s, colour='darkred') +
+  stat_function(fun=c4s, colour='turquoise') +
+  stat_function(fun=c3s, colour='purple') +
+  stat_function(fun=d1, colour='green') +
+  stat_function(fun=c3, colour='gray') +
+  geom_text(x=10, y=c4s(10)+3, label='C-4s') +
+  geom_text(x=15, y=c6s(15)-2, label='C-6s') +
+  geom_text(x=24, y=d1(24)+1, label='D-1') +
+  geom_text(x=22, y=c3s(22)-1, label='C-3s') +
+  geom_text(x=20, y=c3(20)+1.5, label='C-3') +
+  coord_cartesian(x=c(2, 25), y=c(0, 35)) +
+  theme_classic() +
+  labs(y='ROS (m/min)')
+  
+#fig1
+```
+
+
+### [Fig 2 simple ROS graph by fire type and eval for m20 and FBP mods]
+
+```{r label=Fig2, message=FALSE, echo=FALSE, warning=FALSE}
+#Call all 'midstory passive crown fires' surface fires if
+#CFC is less than 0.1
+fd.ros0 <- mutate(fd4, #conifer only; could do with fd.all for decid, ppdf too
+                 FiT2=case_when(
+                   Fire.type=='PCM' & CFC < 0.1 ~ 'S',
+                   Fire.type=='PCM' & CFC >= 0.1 ~ 'PC',
+                   TRUE ~ Fire.type)) %>%
+  select(num, fire, ws, ROS, ISI, SFC, FiT2)
+  
+fd.ros1 <- bind_rows(
+  fd.ros0, s.miss %>% select(num, fire, ws,
+                        ROS, ISI, SFC, FiT2=Fire.type))
+
+#remove wildfires - cancel, don't do this
+ fd.ros <- fd.ros1 
+#%>%
+#  filter(!num %in% c(68, 69, 76, 125))
+
+#25% rule?
+m25 <- function(x) {0.25*x}
+m20 <- function(x) {0.2 *x}
+
+fig2 <-ggplot(fd.ros, aes(x=ws, y=ROS, colour=FiT2))+ #plot all surf and cr fires
+  geom_point(alpha=0.7)+ #points
+  scale_x_continuous(breaks=seq(0, 35, 4)) +
+  scale_y_continuous(breaks=seq(0, 72, 4)) +
+#  stat_function(fun= m25, colour='black') + # 25% ws model
+  scale_colour_manual(values=c('red', 'orange', 'green')) +
+  geom_smooth(method='lm', se=FALSE, level=0.95) + #smooth ws line by fire type
+  theme_classic() +
+  stat_function(fun=m20, colour='black')+ # 20% ws model
+  labs(x=expression(WS[10]~"("*km~h^{-1}*")"), 
+       y=expression(ROS ~ "("*m~min^{-1}*")"), colour='Type of fire') +
+  theme(legend.position=c(0.1, 0.8)) +
+  theme(legend.background=element_rect(fill='white', colour='black'))
+
+
+#simple linear sROS model from graph:
+m1.sf.lin.ws <- lm(ROS ~ ws, data=fd.ros %>% filter(FiT2=='S'))
+
+#m1 intercept and significance
+m1.int <- summary(m1.sf.lin.ws)$coef[1]
+m1.sig <- summary(m1.sf.lin.ws)$coef[7]
+##########################
+#test m25 vs m20
+fd.m25 <- fd.ros %>% filter(FiT2=='S')
+b_25 <- 0.25
+b_20 <- 0.2
+test25 <- lm(ROS ~ 1 + offset(ws*b_25) -1, data=fd.m25)
+test20 <- lm(ROS ~ 1 + offset(ws*b_20) -1, data=fd.m25)
+
+#compute sum of squared error
+rmse25 <- broom::augment(test25) %>% 
+  select(.resid) %>% 
+  mutate(r2 = .resid^2) %>% summarize(rmse=sqrt(sum(r2)/nrow(fd.m25)))
+
+rmse20 <- broom::augment(test20) %>% 
+  select(.resid) %>% 
+  mutate(r2 = .resid^2) %>% summarize(rmse=sqrt(sum(r2)/nrow(fd.m25)))
+#rmse20 %>% as.double()
+
+#check SSE for higher ws values (ws>10 or 15)
+rmse25hi <- broom::augment(test25) %>% 
+  mutate(ws=`offset(ws * b_25)` * 4) %>%  #get back to original ws
+  filter(ws > 15) %>%
+  select(.resid) %>% 
+  mutate(r2 = .resid^2) %>% summarize(rmse=sqrt(sum(r2)/nrow(fd.m25)))
+
+rmse20hi <- broom::augment(test20) %>% 
+  mutate(ws=`offset(ws * b_20)` * 5) %>% #get back to original ws
+  filter(ws > 15) %>%
+  select(.resid) %>% 
+  mutate(r2 = .resid^2) %>% summarize(rmse=sqrt(sum(r2)/nrow(fd.m25)))
+#rmse20hi == 1.21
+#rmse25hi == 1.19; 25% model is better for higher ws values
+
+#compare with intercept model M1:
+
+#M1 values for text
+rmseM1 <- broom::augment(m1.sf.lin.ws) %>% 
+  select(.resid) %>% 
+  mutate(r2 = .resid^2) %>% summarize(rmse=sqrt(sum(r2)/nrow(fd.m25)))
+
+m1.r2 <- summary(m1.sf.lin.ws)$adj.r.squared %>% round(3)
+m1.slope <-summary(m1.sf.lin.ws)$coef[2] %>% round(3)
+
+#rmseM1: 1.6
+#rmse20: 1.62
+#rmse25: 1.72
+
+
+```
+
+###[Model eval metrics]
+
+```{r label=modEval, echo=FALSE }
+
+#get predictions for assigned function models:
+#At this point, obs from boreal conifer looks good
+df.funs <- s.fires.con %>%
+#  fd.ros %>% filter(FiT2=='S') %>% 
+  select(fire, ws, ISI, ROS) %>% 
+  filter(!str_detect(fire, 'DEWDROP')) %>%
+  mutate(num=row_number(),
+         c3s = c3s(ISI),
+         c4s=c4s(ISI),
+         c6s=c6s(ISI),
+         d1=d1(ISI),
+         m20 = m20(ws)) %>%
+  select(-c(fire, ws, ISI)) %>% select(num, everything()) #num then everything else
+
+#spread data out for easy summarizing - used in Table 1
+df.funs.longer <- tidyr::pivot_longer(df.funs, 
+             cols=c(ROS, c3s, c4s, c6s, d1, m20), 
+              names_to='model', values_to='value')
+
+#Testing D1 vs deciduous fires
+
+#Evaluation functions
+load(file='./files/mae.rda')
+load(file='./files/mape.rda')
+load(file='./files/Efr2.rda')
+
+s.dec <- s.fires.agg %>% filter(FT=='Decid') %>%
+  mutate(d1=d1(ISI)) %>%
+  select(num, fire, ISI, ROS, FT, d1)
+
+s.dec.eval <- s.dec %>%
+  summarize(MAE=mae.manual(actual=s.dec$ROS, pred=s.dec$d1) %>% round(3),
+            MAPE=mape.manual(actual=s.dec$ROS, pred=s.dec$d1) %>% round(3),
+            ER2=ef.r.squared(actual=s.dec$ROS, pred=s.dec$d1) %>% round(3))
+#ok
+
+```
+
+
+### [Prep for fig3]
+
+```{r label=PrepFig3, echo=FALSE}
+#Show data, exceptions (CFC >0.1), PPDF orig. 
+s.fires4 <- s.fires3 %>% #s.fires3 is after removing torching fires
+  mutate(
+                 FT2=str_extract(ExpProject, "\\([^()]*\\)"), #all inside ()
+                 FTsp=str_detect(FT2, 'S') %>% as.factor(), #T/F spruce
+                 FT3=case_when(
+                   str_detect(FT2, '/') ~ '2. S',  #mix of pine /spruce
+                   str_detect(FT2, 'S') ~ '2. S',  #spruce only
+                   str_detect(FT2, '(JP)') ~ '1. JP',         #jack pine only
+                   str_detect(FT2, 'PPDF') ~ '5. PPDF-OC',  #dewdrop ppdf
+                   str_detect(FT2, 'D1') ~ '4. Decid', #D1 stands
+                   str_detect(FT2, 'P') ~ '3. OP') %>% #should cover other pines
+    as.factor())
+
+
+#asymtote function - not used; see 'slope asymptote' section below
+# asym <- function(isi) {
+#   0.33333*isi #ROS 10 at ISI 30
+# }
+
+```
+
+### [slope asymtote CR models]
+
+```{r label=slopeAsymtote, echo=FALSE}
+
+#make asymtote as linear function
+#For aggregate 'level off' (CR) model, Should cross ROS=20 at around ISI=65
+#very similar to current sf.crisi.fun(65)
+#combine that with a shallow slope, say 0.15
+
+#Aggregate data models
+asy.slope1 <- 0.15 #m
+asy.yInt1 <- 10 #i
+
+asym1 <- function(isi) {
+  asy.slope1*isi +asy.yInt1
+}
+
+#m10: slope asymptote, aggregate data, ISI
+#m11: sl asy, agg data, ISI_sa
+#m12: sl asy, con data, ISI
+#m13: sl asy, con data, ISI_sa
+#m14: pow model, agg data, mc_FFMC
+#m15: pow, agg data, mc_sa
+#m16: pow, con data, mc_FFMC
+#m17: pow, con data, mc_sa
+#m18: FT model - whatever's best
+
+# New Aggregate CR equation with slope asymptote
+m10.agISI <- nls(data=s.fires.agg, formula= #substitute for sf.crisi.mod
+               ROS ~ (asy.slope1 * ISI + asy.yInt1) * (1-exp(-b*ISI))^c,
+               start=list(b=0.1, c=3))
+
+#fitted asymptote? Nope
+# sf.agg.asyfit<- nls(data=s.fires.agg, formula= #substitute for sf.crisi.mod
+#                ROS ~ (m1 * ISI + asy.yInt1) * (1-exp(-b*ISI))^c, 
+#                start=list(b=0.1, c=3, m1=0.15))
+##fitted m and i didn't converge; fitted m1 gave NS model, with m1=~0.22
+
+
+fun.m10 <- function(isi) {  #substitute for sf.crisi.fun; was M10
+  predict(m10.agISI, newdata=list(ISI=isi))
+}
+
+#exploratory graph to show that this works - asymptote graph, aggregate data, ISI
+ag <- ggplot(s.fires4, aes(x=ISI, y=ROS)) + 
+  geom_point() + 
+  stat_function(fun=fun.m10, xlim=c(0, 70), colour='green') + 
+  #stat_function(fun=sf.crisi.fun, xlim=c(0, 70), colour='black') +
+  stat_function(fun=asym1, xlim=c(0, 70), colour='blue') +
+  coord_cartesian(ylim=c(0, 25))
+
+#yessss!!
+
+#Conifer, ISI
+#For start, use same asymptote as Aggregate model- no, shift upwards a bit
+asy.slope2 <-0.15
+asy.yInt2 <-13
+
+#New Conifer model with slope asymptote
+m12.conISI <-nls(data=s.fires.con, formula=
+                 ROS ~ (asy.slope2 * ISI + asy.yInt2) * (1-exp(-b*ISI))^c,
+                 start=list(b=0.1, c=3))
+
+#fitted asymptote?
+# sf.con.asyfit <-nls(data=s.con, formula=
+#                  ROS ~ (asy.slope2 * ISI + i2) * (1-exp(-b*ISI))^c,
+#                  start=list(b=0.1, c=3, i2=13))
+#did not converge/infinity produced
+
+#prediction function
+fun.m12 <- function(isi) {  #substitute for sf.crisiCon.fun; M13
+  predict(m12.conISI, newdata=list(ISI=isi))
+}
+
+asym2 <- function(isi) {
+  asy.slope2*isi +asy.yInt2
+}
+
+#ISI.mcsa - Aggregate; same asymptote to start with
+asy.slope3 <- 0.15
+asy.yInt3 <- 10
+
+asym3 <- function(isi.m) {
+  asy.slope3*isi.m +asy.yInt3
+}
+
+# New Aggregate CR equation with slope asymptote
+m11.agSa<- nls(data=s.fires.agg, formula= #substitute for sf.crisim.mod
+               ROS ~ (asy.slope3 * isi.m + asy.yInt3) * (1-exp(-b*isi.m))^c, 
+               start=list(b=0.1, c=3))
+
+m11c <- nls(data=s.fires.agg, formula= #substitute for sf.crisim.mod
+               ROSc ~ (asy.slope3 * isi.m + asy.yInt3) * (1-exp(-b*isi.m))^c, 
+               start=list(b=0.1, c=3))
+
+#fitted asymptote?
+# sf.aggM.asyfit<- nls(data=s.fires.agg, formula= #substitute for sf.crisim.mod
+#                ROS ~ (asy.slope3 * isi.m + i3) * (1-exp(-b*isi.m))^c,
+#                start=list(b=0.1, c=3, i3=10))
+#did not converge/infitity produced when fitting m3 or i3; with ROS or ROSc
+
+fun.m11 <- function(isi.m) {  #substitute for sf.crisi.fun; M10
+  predict(m11.agSa, newdata=list(isi.m=isi.m))
+}
+
+fun.m11c <- function(isi.m) {  #substitute for sf.crisi.fun; M10
+  predict(m11c, newdata=list(isi.m=isi.m))
+}
+
+
+#ISI.mcsa - Conifer
+asy.slope4 <-0.15
+asy.yInt4 <-13
+
+#New Conifer model with slope asymptote; uses ROSc now - cured PPDF ROS'
+m13.conSa <-nls(data=s.fires.con, formula=
+                 ROS ~ (asy.slope4 * isi.m + asy.yInt4) * (1-exp(-b*isi.m))^c,
+                 start=list(b=0.1, c=3))
+
+#prediction function
+fun.m13 <- function(isi.m) {  #substitute for sf.crisiCon.fun; M13
+  predict(m13.conSa, newdata=data.frame(isi.m=isi.m))
+}
+
+#Exploratory asymptote graph
+ag2 <- ggplot(s.fires.con, aes(x=ISI, y=ROS)) + 
+  geom_point() + 
+  stat_function(fun=fun.m12, xlim=c(0, 70), colour='green4') + 
+  stat_function(fun=fun.m13, xlim=c(0, 70), colour='gray4') +
+  stat_function(fun=asym2, xlim=c(0, 70), colour='blue') +
+  coord_cartesian(ylim=c(0, 25))
+
+
+asym4 <- function(isi.m) {
+  asy.slope4*isi.m +asy.yInt4
+}
+
+#trying new PPDF model - nls vs lin; linear is better
+
+ppdf.orig.slope <-nls(data=s.fires.agg2, formula=  #Do not use - neg. ROS for low isi.m ppdf
+                     ROS ~ (asy.slope4 * isi.m + asy.yInt4) * (1-exp(-b*isi.m))^c + 
+                       ap*FT_P,
+                     start=list(b=0.1, c=3, ap=0.5))
+
+m19.ppdf.orig.lin <- lm(data=s.fires.agg2 %>% filter(num %in% dewdrop),
+                    formula= ROS ~ isi.m -1)
+#All sig! Decid. factor was NS
+
+# fun.m19os <- function(isi.m, ftp=0) {  #Do not use - very crappy for ppdf (negative ROS)
+#   predict(ppdf.orig.slope, newdata=data.frame(isi.m=isi.m, FT_P=ftp))
+# }
+
+fun.m19ppdf.lin <- function(isi.m) { #low curing original 
+  predict(m19.ppdf.orig.lin, newdata=list(isi.m=isi.m))
+}
+
+#To here
+#fix M11 so that it uses ROSc; should be identical to previous M11
+#Then add ppdf.orig.lin to Fig. 4 - looks good for original PPDF
+
+
+#Fernandes-type power law models: m14 through m17
+#Aggregate data - need s.fires.agg2 anytime there's MC.FFMC
+m14.power.full <-nls(data=s.fires.agg2, formula=
+  ROS ~ a * ws^b * exp(c*MC.FFMC), start=list(a=1, b=1, c=-0.05))
+
+m15.power.safull <-nls(data=s.fires.agg2, formula=
+  ROS ~ a * ws^b * exp(c*MC.SA), start=list(a=1, b=1, c=-0.05))
+
+m15c <- nls(data=s.fires.agg2, formula=
+  ROSc ~ a * ws^b * exp(c*MC.SA), start=list(a=1, b=1, c=-0.05))
+
+#con models
+m16.power <-nls(data=s.fires.con, formula=
+  ROS ~ a * ws^b * exp(c*MC.FFMC), start=list(a=1, b=1, c=-0.05))
+
+#with mcsa:
+m17.power.sa <-nls(data=s.fires.con, formula=
+  ROS ~ a * ws^b * exp(c*MC.SA), start=list(a=1, b=1, c=-0.05))
+
+
+
+#functions
+#m17 - mcsa/ISIsa
+fun.m17 <- function(ws, mcsa=10) {
+  isim=isi.mcsa(mcsa=mcsa, ws=ws)
+  rosi=predict(m17.power.sa, newdata=data.frame(ws=ws, MC.SA=mcsa))
+  return(rosi)
+}
+
+#m16 - mc/ISI
+fun.m16 <- function(ws, ffmc=90) {
+  isi=ISI(ws=ws, ffmc=ffmc)
+  rosi=predict(m16.power, 
+               newdata=data.frame(ws=ws, MC.FFMC=mcF(ffmc)))
+  return(rosi)             
+}
+
+#power models use both ws and mc, so to show them in an ISI or ISI_sa graph, 
+#you need to fix the mc (or ws) and calculate ISI first
+#NOt perfect - predicted ROS will vary by mc too, but ok for graphing
+
+#calc sf.powersa by ISI for mc=9 (mean value is FFMC 90.4)
+wind.range <- seq(0, 60, by=0.5)
+wind.range2 <- seq(0, 20, by=0.5)
+wind.range3 <- seq(0, 10, by=0.5)
+mc.power <- 9
+mc.power2 <- 13
+mc.power3 <- 17
+#for ISI model m16
+ffmc.power <- 91.7
+ffmc.power2 <- 88
+ffmc.power3 <- 84.4
+ROS.powersa.points <- fun.m17(
+  ws=wind.range, mcsa=mc.power) #ROS using power model
+ROS.powersa.points2 <- fun.m17( #for low range
+  ws=wind.range2, mcsa=mc.power2)
+ROS.powersa.points3 <- fun.m17(
+  ws=wind.range3, mcsa=mc.power3)
+isim.powersa.points <- isi.mcsa(
+  ws=wind.range, mcsa=mc.power) #ISI_sa using fixed mc of 9
+isim.powersa.points2 <- isi.mcsa(
+  ws=wind.range2, mcsa=mc.power2)
+isim.powersa.points3 <- isi.mcsa(
+  ws=wind.range3, mcsa=mc.power3)
+
+#now I can graph these two
+powersa.df <- data.frame(ROS=ROS.powersa.points,
+                       isi.m=isim.powersa.points)
+
+powersa2.df <- data.frame(ROS=ROS.powersa.points2, 
+                        isi.m=isim.powersa.points2)
+
+powersa3.df <- data.frame(ROS=ROS.powersa.points3,
+                        isi.m=isim.powersa.points3)
+
+powersacon.df <- bind_rows(powersa.df, powersa2.df, powersa3.df)
+
+#Exploratory asymptote graph - conifer, ISI.m
+#Maybe Fig 5?
+ag4 <- ggplot(s.fires.con, aes(x=isi.m, y=ROS)) + 
+  geom_point() + 
+#  geom_point(data=power.df, colour='red') + 
+  stat_smooth(data=powersacon.df, colour='red') +
+  stat_function(fun=fun.m13, xlim=c(0, 60), colour='gray5') + #sl.asy
+  stat_function(fun=fun.m4, xlim=c(0, 60), colour='blue') + #fixed
+  #stat_function(fun=sf.powersa, xlim=c(0, 70), colour='red')+ #power func
+  stat_function(fun=asym4, xlim=c(0, 60), 
+                colour='gray', linetype='dashed') + #asymptote
+  coord_cartesian(ylim=c(0, 30), xlim=c(0, 60))
+
+
+#with FT - testing power function (instead of slope asymptote)
+#+     aP*FT_P + aD*FT_D, start=list(b=0.1, c=3, aP=0, aD=0))
+s.power.FT <-nls(data=s.fires.agg2, formula=
+  ROS ~ a * ws^b * exp(c*MC.SA) +
+  aP*FT_P + aD*FT_D, 
+  start=list(a=1, b=1, c=-0.05, aP=0, aD=0))
+#ft factors NS (biggest dif is about ROS 0.6 m/min higher for PPDF than con)
+#Nope - stick with slope asymptote for m18 FT model
+
+```
+
+### [Fig3]
+
+```{r label=Fig3, echo=FALSE}
+est.sfc2 <- s.fires4 %>% filter(is.na(SFC)==TRUE) %>%
+  mutate(SFC=1) #overall mean SFC is 0.991
+
+
+fig3 <- ggplot(s.fires4 %>% 
+                 filter(!is.na(SFC)), 
+       aes(x=ISI, y=ROS)) +  
+  scale_fill_manual(values=c(
+    'red3',
+    'orange2',
+    'yellow3', 
+    'darkgreen',
+    'turquoise4',
+    'darkorchid4')) +
+  scale_colour_manual(values=c(
+    'red3',
+    'orange2',
+    'yellow3', 
+    'darkgreen',
+    'turquoise4',
+    'darkorchid4')) +
+  geom_point(aes(fill=FT3, colour=FT3, size=SFC), 
+             alpha=0.6, shape=21) + #main fires    
+  geom_point(data=est.sfc2, aes(fill=FT3, size=SFC), shape=21, stroke=1,
+             colour='black', alpha=0.5) + #show fires with est. SFC (blk rim)
+  geom_point(data=torch, aes(colour=FT), size=2, shape=22) + #torching
+  geom_point(data=wildfires, colour='black', fill='black', size=1, 
+             shape=21) + #wildfires
+#  geom_point(data=ppdf, aes(size=SFC), shape=21) +
+  stat_smooth(data=s.fires.con, method=lm, formula=y~I(x^2)-1, 
+              se=FALSE, colour='black') + #same as M3: sros.isi2.mod   
+  stat_smooth(data=s.fires.con, method=lm, 
+              formula=y~x, se=FALSE, colour='gray') + #linear fit, same as M2
+  stat_function(fun=d1, colour='green3', linewidth=1) + #D1
+  coord_cartesian(xlim=c(0, 30), ylim=c(0, 17)) +
+  theme_bw() +
+  scale_y_continuous(breaks=seq(0, 13, by=2)) +
+  scale_x_continuous(breaks=seq(0, 30, by=4)) +
+  guides(fill=guide_legend(order=1),
+         size=guide_legend(order=2), 
+         colour='none') 
+
+fig3b <- fig3 +
+  theme_classic() +
+  geom_text(x=17, y=fun.m3(isi=17)+1, #m3
+            label='M3', #
+            colour='black', size=4) +
+  geom_text(x=20, y=predict(m2.sf.lin.isi, newdata=list(ISI=20))-0.5, #m2
+            label='M2', #
+            colour='gray', size=4) +
+  geom_text(x=20, y=d1(isi=20)-1, #D1
+            label='D-1', #
+            colour='green3', size=4) +
+  theme(legend.position = c(0.17, 0.6),
+        #legend.position.inside= c(0.2, 0.7),
+        #legend.justification = c(0, 0.5),
+        legend.box = 'horizontal',
+        legend.box.background = element_rect(),
+        legend.box.margin=margin(1,1,1,1)) +
+  labs(y='ROS (m/min)', fill='Fuel type')
+
+# fig4c <- fig4b +
+#   theme(legend.position=c(x=0.2, y=0.8),
+#         legend.box='horizontal',
+#         legend.box.background=element_rect(),
+#         legend.box.margin=margin(1,1,1,1))
+
+  
+  
+#fig3b
+
+m2.sf.lin.isi <- lm(ROS~ISI, data=s.orig.con)
+#linear ISI model, orig con data 
+```
+
+### [DewdropWFC]
+
+```{r label=DewdropLargeWFC, echo=FALSE, warnings=FALSE}
+#difference between Stocks' sites and Dewdrop:
+stockssfc <- filter(fd.all, num %in% c(sharp, kenshoe)) %>%
+  filter(num !=40 & num !=24) %>% pull(SFC)
+
+stocks.lwfc <- c(
+0.049,
+0.042,
+0.086,
+0,
+0.047,
+0.01,
+0,
+0,
+0.231,
+0.045,
+0.074,
+0.132, #end Kenshoe
+  0.037,
+0.024,
+0.047,
+0.085,
+0.259,
+0.153,
+0.345,
+#0.345,  #no duplicating p11
+0.34,
+0.374,
+0.488,
+0.061,
+0.223  #end sharpsand
+)
+
+#large WFC proportion
+stocks.prop <- stocks.lwfc/stockssfc
+
+#Dewdrop burns - need to add 
+dewdrop.lwfc <- c(
+1.139,
+0.061,
+0.681,
+1.545,
+0.693,
+2.188,
+3.892
+)
+
+dewdropsfc <- filter(fd.all, num %in% dewdrop) %>%
+  filter(num !=120)  %>% #filter out 1980 burn, no info
+  pull(SFC) + dewdrop.lwfc
+
+#large wfc proportion
+dewdrop.prop <- dewdrop.lwfc/dewdropsfc
+
+#Wilcoxon rank-sum test (Mann-Whitney U-test)
+prop.data <- data.frame(LWFC.prop=c(
+  stocks.prop, dewdrop.prop),
+            site=as.factor(
+            c(rep(1, times=length(stocks.prop)),
+              rep(2, times=length(dewdrop.prop)))))
+                        
+# wilcox.result <- prop.data %>%
+  # with(wilcox.test(LWFC.prop ~ site)) 
+# W=9, p-value=0.0004296
+                                       
+                                       
+```
+
+### [Table 1: Model summary]
+
+```{r ModSumTable, echo=FALSE, warning=FALSE}
+#Model list
+mod.list.long <- list(m1.sf.lin.ws, #m1 keep
+              m2.sf.lin.isi, #m2
+              m3.con.ISI.mod, #m3 keep
+              m4.con.lm.mod, #m4
+              m5.sros.ws2.mod, #m5
+              m6.sros.ISI2.mod, #m6 keep
+              m7.sros.ISI2SFC.mod, #m7 
+              m8.sros.isim2.mod, #m8
+              m8c,
+              m9.sros.isim2SFC.mod, #m9 keep
+              m9c,
+              m10.agISI, #keep
+              m11.agSa, #keep
+              m11c,
+              m12.conISI, #k
+              m13.conSa, #k
+              m14.power.full, #
+              m15.power.safull, #
+              m15c,
+              m16.power, #k best overall
+              m17.power.sa,
+              m18mod.FT, #k
+              m18c.agAsy.FT,
+              m19.ppdf.orig.lin,
+              c3s,
+              c4s, 
+              c6s,
+              d1,
+              m20) #keep
+
+# m12.power.full 
+# m13.power.safull 
+# m14.power 
+# m15.power.sa 
+
+
+modnames <-c('x1.wslin.con',
+             'x2.isilin.con',
+             'x3.ISI2.con',
+              'x4.isim2.con',
+              'x5.WS2.agg',
+              'x6.ISI2.agg',
+              'x7.ISI2SFC.agg',
+              'x8.isim2.agg',
+              'x8c.',
+              'x9.isim2SFC.agg', #m9
+             'x9c',
+             'x10.sl.agg.ISI', #m10
+             'x11.sl.agg.isim', #m11
+             'x11c',
+             'x12.sl.con.ISI', #m12
+             'x13.sl.con.isim', #m13
+             'x14.pow.agg.ISI', #m14
+             'x15.pow.agg.isim', #m15
+             'x15c',
+             'x16.pow.con.ISI', #m16
+             'x17.pow.con.isim', #m17
+             'x18.mod.FT', #m18
+             'x18c.sl.FT',
+             'x19.ppdf.lin.orig',
+             'c3s', 'c4s', 'c6s', 'd1', 'm20') #last 5 are functions
+
+#models only (not functions) ;shorten to get rid of FBP models and M20%
+mod.list <- mod.list.long[1:(length(mod.list.long)-5)] 
+
+#formulae from model list - use lapply to apply 'formula()' to all models
+#to extract predictor formula
+# formulae0 <- lapply(mod.list, FUN=formula) %>% 
+#   as.character() %>%
+#   str_extract(pattern="~(.*)") %>% #keep everything right of the tilde
+#   str_remove('~ ') #get rid of tilde
+
+#edit formula strings
+# process_string <- function(s) {
+#   if (str_ends(s, "- 1")) { # Remove "- 1" from the end
+#     return(str_remove(s, "- 1$"))
+#   } else {
+#     if(str_ends(s, '\\^c') | str_ends(s, '\\^b'))
+#        {return(s)} else {
+#     return(str_c("b0 +", s))      # Add "b0 +" to the beginning
+#   }}
+# }
+
+# formulae <- sapply(formulae0, process_string) %>% unname() %>%
+#    #get ride of the tilde
+#   append(c(  #add the manual and Van Wagner models at the end
+#     'C-3s', #c3s
+#     'C-4s', #c4s
+#     'C-6s', #c6s
+#     'D-1', #d1
+#     '20 % WS_10')) %>% #m25/m20 model
+#   str_replace_all('I\\(ISI\\^2\\)', 'ISI2') %>%  #clean up squared terms
+#   str_replace_all('I\\(isi.m\\^2\\)', 'ISIsa2') %>%
+#   str_replace_all('I\\(ws\\^2\\)', 'WS2') %>%
+#   str_replace_all('\\(asy[^)]*\\)', 'SlAsy') %>%
+#   # str_replace_all('a.value', str_c('Asy', as.character(a.value))) %>%
+#   # str_replace('b0 \\+Sl', 'Sl') %>% #fix extraneous  b0 term for m12
+#   str_replace_all('isi.m', 'ISIsa')
+
+#generate table of evaluation metrics
+#MAE, MAPE, RMSE
+acc.table2 <- rcompanion::accuracy(mod.list) %>% 
+  as.data.frame() %>%
+  mutate(num=1:length(mod.list))
+
+#get AIC, num of obs - repeat glance function across all models
+acc.glance <- lapply(mod.list, broom::glance)
+
+#pull nobs and AIC from glance operation
+acc.glance2 <- lapply(acc.glance, `[`, c('nobs', 'AIC' )) %>%
+  list_rbind() %>% round(1) %>%
+  mutate(num=1:length(acc.glance))
+
+#calculate some metrics for m25/m20 and the FBP model functions:
+#FBP/VW models
+df.eval <- df.funs.longer %>% group_by(model) %>%
+    summarize(MAE=mae.manual(actual=df.funs$ROS, pred=value) %>% round(3),
+              MAPE=mape.manual(actual=df.funs$ROS, pred=value) %>% round(3),
+              ER2=ef.r.squared(actual=df.funs$ROS, pred=value) %>% round(3)
+              ) %>%
+  filter(model != 'ROS') %>%
+  mutate(num=(length(mod.list)+1):(length(mod.list)+5),nobs=NA, RMSE=NA) %>%
+  rename(Model=model)
+
+#combine the two column groups, two evaluation tables, clean up
+acc.table3 <- left_join(acc.glance2, acc.table2, 
+                        by='num') %>%
+  mutate(Model=modnames[1:(length(modnames)-5)]) %>%
+  rename(MAE=Fit.criteria.MAE,
+         MAPE=Fit.criteria.MAPE,
+         RMSE=Fit.criteria.RMSE,
+         ER2=Fit.criteria.Efron.r.squared
+        ) %>%
+  select(num, Model, nobs, RMSE, MAE, MAPE, ER2, AIC) %>%
+  #add FBP and m20 metrics
+  bind_rows(df.eval)
+
+#evaluate D1 with decid observations
+#replace MAE, MAPE, ER2 values with decid values (see Model eval; s.dec.eval)
+acc.table3[which(acc.table3$Model=='d1'), 5:7] <- s.dec.eval
+
+#ROS table at ISI (ISIm)=5, 10, 15
+isi.vals=c(5, 10, 15)
+ffmc.vals=c(89, 90, 91) #was 91 only
+ws.vals=c(5.9, 16.8, 22.1) #was 0.22, 14, 22
+#mod.order.isim<- c(1, 4, 7, 10)
+mcsa.vals=c(11.89, 10.83, 9.78)
+
+#Predict ISI values with all final models
+#create blank list
+pred.list <- vector('list', length(mod.list))
+names(pred.list) <- modnames[1:(length(modnames)-5)]
+
+#loop to predict ROS
+#data.frame needs to include all possible predictors
+for (i in seq_along(mod.list)) {  #predict all mods in mod.list
+  pred.list[[i]] <- predict(mod.list[[i]], 
+                            newdata=
+                              data.frame(ISI=isi.vals,
+                                        isi.m=isi.vals,
+                                        FFMC=ffmc.vals,
+                                            MC.FFMC=mcF(ffmc.vals),
+                                        MC.SA=mcsa.vals,
+                                        ws=ws.vals,
+                                        SFC=1,
+                                        FT_P=0,
+                                        FT_D=0))
+}
+
+pred.df <- data.frame(ISI=isi.vals, pred.list) %>%
+  mutate_all(round, 1)
+
+#transpose
+pred2.df <- as.matrix(pred.df) %>% 
+  t() %>% as.data.frame() %>%
+  mutate(Model=colnames(pred.df)) %>%
+  slice(2:ncol(pred.df)) %>%
+  select(Model, everything())
+
+row.names(pred2.df) <- NULL
+isi.colnames <- c('ISI=5', 'ISI=10', 'ISI=15' ) 
+colnames(pred2.df)[2:4] <- isi.colnames
+
+#get c6, c4s, c3s d1 predictions
+#ws vals at FFMC 91: 0.2162, 13.972, 22.019 for m20 model
+#ws.vals2 <- c(0.2162, 13.972, 22.019)
+
+#predict ROS at 5, 10, 15 for FBP models, 25% model
+v1 <- c3s(isi.vals)
+v2 <- c4s(isi.vals)
+v3 <- c6s(isi.vals)
+v4 <- d1(isi.vals)
+v5 <- m20(ws.vals)
+
+#transpose
+v15vals <- data.frame(v1, v2, v3, v4, v5) %>%
+  as.matrix %>% t() %>%
+  as.data.frame()
+
+#A lot of effort to make a table of predictions at 3 values, but it works
+predAdd.df <- data.frame(Model=df.eval$Model, 
+                         ISI.5=v15vals[,1] %>% round(1),
+                         ISI.10=v15vals[,2] %>% round(1),
+                         ISI.15=v15vals[,3] %>% round(1))
+colnames(predAdd.df) <- c('Model', isi.colnames)
+
+#combine sROS models, FBP models
+pred3.df <- rbind(pred2.df, predAdd.df)
+
+acc.tab4 <- left_join(pred3.df, acc.table3, by='Model') %>%
+  mutate(Num=1:max(nrow(pred3.df), nrow(acc.table3)),
+         Formula=NA) %>%
+  select(Num, Model, Formula, N=nobs, everything(), -num)
+
+######################
+#write.csv(acc.tab4, 'acc_table.csv')
+
+#acc.tab4
+
+#shorter table - only the better models for main paper T1
+#keep m3, m9c, m12, m13, m16, m17, m18, m18c, M20% + FBP models
+keepers <- c('3.', '9c', '12.', '13.', '16.', '17.', '18c', 'm20') #recommended models
+#for Table 1, add m1, m5, m7
+fbp.mods <- c(25:28)
+
+acc.tab.short.t1 <-
+  acc.tab4 %>% select(-Formula) %>%
+  filter(Num %in% c(1, 3, 5, 7, 11, 15, 16, 20, 21, 23, 24, 29, fbp.mods)) #also mention m19
+
+#write.csv(acc.tab.short.t1, './t1_new.csv')
+
+#
+
+```
+
+
+```{r ISIpreds, echo=FALSE}
+#summary of ISI 5-15 vals
+acc.extract<- filter(acc.tab4, !Num %in% c(19:22)) %>% #excl FBP models
+  select('ISI=5', 'ISI=10', 'ISI=15') %>% round(2)
+
+min5 <- acc.extract %>% pull('ISI=5') %>% min()
+max5 <- acc.extract %>% pull('ISI=5') %>% max()
+mean5 <-acc.extract %>% pull('ISI=5') %>% mean() 
+
+min10 <- acc.extract %>% pull('ISI=10') %>% min()
+max10 <- acc.extract %>% pull('ISI=10') %>% max()
+mean10 <-acc.extract %>% pull('ISI=10') %>% mean() 
+
+min15 <- acc.extract %>% pull('ISI=15') %>% min()
+max15 <- acc.extract %>% pull('ISI=15') %>% max()
+mean15 <-acc.extract %>% pull('ISI=15') %>% mean()
+
+```
+
+###[Validation fires]
+```{r Validation, echo=FALSE}
+valid <- read.csv('./files/valid_fires.csv') %>%
+  mutate(predm12=fun.m12(isi=ISI),
+         mc.FFMC=mcF(FFMC),
+         predm16=fun.m16(ws=WS, ffmc=FFMC),
+         predm20=m20(WS),
+         Plot=str_squish(Plot))
+
+
+#create a jitter vector for overlapping observations
+jitter1=rnorm(n=2, mean=0, sd=0.1)
+jitter2=rnorm(n=2, mean=0, sd=0.1)
+
+#clean up validation dataset, jitter for display
+valid02 <- filter(valid, Source!='Schroeder 2012') %>% #Schroeder data is kinda anomalous
+  mutate(ISI.jit=ifelse(Plot %in% c('88-31', '88-35'), 
+                        ISI+jitter1, ISI),
+         ROS.jit=ifelse(Plot %in% c('88-31', '88-35'),
+                        ROS+jitter2, ROS))
+
+#Original data
+valid2.initial <- valid02 %>% 
+  mutate(Resid12=predm12-ROS,
+         AbsResid12=abs(Resid12),
+         Resid16=predm16-ROS,
+         AbsResid16=abs(Resid16),
+         Resid20=predm20-ROS,
+         AbsResid20=abs(Resid20)
+  )
+
+#with slope adjustment of 25% for Dyr and Nor 83 - reduce ROS by 20%
+valid2 <- valid02 %>% 
+  mutate(ROS2=ifelse(Source=='Dyrness and Norum 1983', ROS*0.8, ROS),
+         Resid12=predm12-ROS2,
+         AE12=abs(Resid12),
+         Resid16=predm16-ROS2,
+         AE16=abs(Resid16),
+         Resid20=predm20-ROS2,
+         AE20=abs(Resid20),
+         ape12=abs(Resid12/ROS2),
+         ape16=abs(Resid16/ROS2),
+         ape20=abs(Resid20/ROS2))
+         
+
+
+valid.graph12 <- ggplot(data=valid2, aes(x=ISI.jit, y=ROS.jit, fill=Source, colour=Source))+
+  geom_point(alpha=0.5) +
+  stat_function(fun=fun.m12)
+
+#test for slope effect for D and N 83
+# valid.test <- valid2 %>% 
+#   mutate(ROS2=ifelse(Source=='Dyrness and Norum 1983', ROS.jit*1.25, ROS.jit))
+
+valid.graph.test <- ggplot(data=valid.test, aes(x=ISI.jit, y=ROS2, fill=Source, colour=Source))+
+  geom_point(alpha=0.5) +
+  stat_function(fun=fun.m12)
+
+
+#Overall MAE, Mods 12 and 16, validation fires
+mae.valid12 <- mae.manual(actual=valid2$ROS2, pred=valid2$predm12)
+mae.valid16 <- mae.manual(actual=valid2$ROS2, pred=valid2$predm16)
+mae.valid20 <- mae.manual(actual=valid2$ROS2, pred=valid2$predm20)
+
+mae.valid <- data.frame(MAE=c(mae.valid12, mae.valid16, mae.valid20))
+valid.names <- c('M12', 'M16', 'M20')
+row.names(mae.valid) <- valid.names 
+
+#RMSE validation fires
+rmse.valid12 <- sqrt(mean(valid2$Resid12^2))
+rmse.valid16 <- sqrt(mean(valid2$Resid16^2))
+rmse.valid20 <- sqrt(mean(valid2$Resid20^2))
+
+rmse.valid <- data.frame(RMSE=c(rmse.valid12, rmse.valid16, rmse.valid20))
+row.names(rmse.valid) <- valid.names
+
+#MAPE validation
+mape.valid12 <- mape.manual(actual=valid2$ROS2, pred=valid2$predm12)
+mape.valid16 <- mape.manual(actual=valid2$ROS2, pred=valid2$predm16)
+mape.valid20 <- mape.manual(actual=valid2$ROS2, pred=valid2$predm20)
+
+mape.valid <- data.frame(MAPE=c(mape.valid12, mape.valid16, mape.valid20))
+row.names(mape.valid) <- valid.names 
+
+#mean.resids - MBE
+mr.valid12 <- mean(valid2$Resid12)
+mr.valid16 <- mean(valid2$Resid16)
+mr.valid20 <- mean(valid2$Resid20)
+
+mbe.valid <- data.frame(MBE=c(mr.valid12, mr.valid16, mr.valid20))
+row.names(mbe.valid) <- valid.names
+
+## final Validation fires table
+#Table 2
+valid.error.df <- bind_cols(mae.valid, rmse.valid, mape.valid, mbe.valid) %>% round(3)
+
+#90th quantiles- Validation MAE
+Q90ae.12 <- quantile(valid2 %>% pull(AE12), 0.9)
+Q90ae.16 <- quantile(valid2 %>% pull(AE16), 0.9)
+Q90ae.20 <- quantile(valid2 %>% pull(AE20), 0.9)
+
+q90mae.valid <- data.frame(Q90AE=c(Q90ae.12, Q90ae.16, Q90ae.20) %>% 
+                             round(2), 
+                           Model=valid.names)
+
+#Q90 Validation MAPE
+Q90ape.12 <- quantile(valid2 %>% pull(ape12), 0.9) 
+Q90ape.16 <- quantile(valid2 %>% pull(ape16), 0.9) 
+Q90ape.20 <- quantile(valid2 %>% pull(ape12), 0.9) 
+
+q90mape.valid <- data.frame(Q90APE=c(Q90ape.12, Q90ape.16, Q90ape.20) %>%
+                              round(2),
+                            Model=valid.names)
+
+q90.v.all <- left_join(q90mae.valid, q90mape.valid, by='Model') %>%
+  select(Model, everything())
+
+#use in 'Expected accuracy' table
+
+
+#Do not use
+#split MAE by low and high ISI - maybe do not use
+mae.v.12Lo <- mae.manual(actual=valid2 %>% filter(ISI < 12) %>% pull(ROS),
+                         pred=valid2 %>% filter(ISI <12) %>% pull(predm12))
+
+mae.v.12Hi <- mae.manual(actual=valid2 %>% filter(ISI >= 12) %>% pull(ROS),
+                         pred=valid2 %>% filter(ISI >= 12) %>% pull(predm12))
+
+
+#Model 16 graph
+valid.graph16 <- ggplot(data=valid2, aes(x=WS, y=ROS)) +
+  geom_point() +
+  stat_function(fun=fun.m16, args=list(mc=mcF(88)), colour='red3') + #mod16
+  stat_function(fun=m20, colour='blue3') #m20%
+
+
+```
+### [Table A3: Extended SFC prediction calcs]
+
+```{r Table A3, echo=FALSE}
+#
+#extra table for SFC-based models
+multiv.names <- c(rep(c('ISI2SFC.agg', 'isim2SFC.agg'), each=4), rep('ftISI', 3))
+sfc.levels <- c(0.7, 1.5, 3, 5)
+ft.levels <- c('Decid', 'Con', 'PPDF')
+ftd.levels <- c(1, 0, 0) #decid, con, ppdf
+ftp.levels <- c(0, 0, 1)
+
+#sf.isi2sfc.fun and sf.isim2sfc.fun - calc ROS for 3 ISI vals, 4 SFC vals
+sfc.isivals <- mapply(FUN=sf.isi2sfc.fun, isi=rep(isi.vals, 4), 
+                 sfc=rep(sfc.levels, each=3)) %>%
+  matrix(nrow=4, ncol=3, byrow=TRUE) %>%  #calculate ROS for each
+  as.data.frame() 
+colnames(sfc.isivals) <- isi.colnames
+
+sfc.isimvals <- mapply(FUN=sf.isim2sfc.fun, #apply sf.isim2sfc function across isi.vals
+                       isim=rep(isi.vals,4),
+                sfc=rep(sfc.levels, each=3)) %>%
+  matrix(nrow=4, ncol=3, byrow=TRUE) %>%
+  as.data.frame()
+colnames(sfc.isimvals) <- isi.colnames
+
+#Fuel type model: 
+ftisi.vals <- mapply(FUN=fun.m18c, #apply FT model across isi.vals
+                       isi=rep(isi.vals, 3),
+                ftd=rep(ftd.levels, each=3),
+                ftp=rep(ftp.levels, each=3)) %>%
+  matrix(nrow=3, ncol=3, byrow=TRUE) %>%
+  as.data.frame()
+colnames(ftisi.vals) <- isi.colnames
+
+#combine df for both models
+sfc.allvals <- rbind(sfc.isivals, sfc.isimvals, ftisi.vals) %>%
+  round(2)
+
+ex.sfc.tab <- mutate(sfc.allvals, 
+                     Model=multiv.names, 
+                     SFC=c(rep(sfc.levels, 2),NA, NA, NA),
+                     FT=c(rep('Agg', 8), ft.levels),
+                     num=1:11) %>%
+  select(num, Model, SFC, FT, everything())
+
+#####################################
+
+#ex.sfc.tab table, formatted using gt
+require(gt)
+
+extended.sfc.final <-ex.sfc.tab %>% 
+  mutate(Model=c(rep(c('7 (ISI, SFC)', '9 (ISI_sa, SFC)'), each=4), 
+                 rep('18 (ISI, FT)', 3))) %>%
+  select(-num) %>%
+  rename('SFC \n (kg/m2)'=SFC, 'Model (predictors)'=Model) %>%
+  gt() %>%
+  tab_header(
+    title = "Extended prediction table for multivariate models" #,
+#    subtitle = "Your subtitle (if needed)"
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  ) %>%
+  cols_width(
+    'Model (predictors)' ~ px(100),
+    everything() ~ px(60)
+  ) %>%
+  tab_spanner(
+    label='Predicted ROS (m/min)',
+    columns=4:6
+  ) %>%
+  tab_style(
+    style = cell_borders(
+      sides = 'bottom',
+      color = "black",
+      weight = px(1)
+    ),
+    locations = cells_column_labels()
+  ) %>%
+  tab_options(
+    table.width = pct(100),
+    column_labels.border.top.width = 2,
+    column_labels.border.top.color = "black",
+    column_labels.border.bottom.width = 2,
+    column_labels.border.bottom.color = "black",
+    table_body.border.bottom.color = "black",
+    table.border.bottom.width = 2,
+    data_row.padding = px(3),
+    column_labels.border.bottom.style = 'none',
+    table_body.hlines.color = 'white'
+  ) %>%
+  opt_horizontal_padding(scale = 0.5) %>%
+  opt_vertical_padding(scale = 0.5) %>%
+  #tab_source_note(
+  #  source_note = "Your source note or additional information here"
+  #) %>%
+  opt_table_font(font = "Arial") #%>% gtsave("your_table.html")
+
+#compare SFC to sqrt(SFC)
+ef.sfc.mod1 <- ef.r.squared(actual=augment(m7.sros.ISI2SFC.mod) %>%
+                              pull(ROS),
+             pred=augment(m7.sros.ISI2SFC.mod) %>% pull(.fitted))
+
+ef.sfc.mod2 <- ef.r.squared(actual=augment(m9.sros.isim2SFC.mod) %>%
+                              pull(ROS),
+             pred=augment(m9.sros.isim2SFC.mod) %>% pull(.fitted))
+
+ef.sfc.mod10 <- ef.r.squared(
+  actual=augment(update(m7.sros.ISI2SFC.mod, ~.-sqrt(SFC) + SFC)) %>%
+    pull(ROS),
+  pred=augment(update(m7.sros.ISI2SFC.mod, ~.-sqrt(SFC) + SFC)) %>%
+    pull(.fitted))
+
+ef.sfc.mod20 <- ef.r.squared(
+  actual=augment(update(m9.sros.isim2SFC.mod, ~.-sqrt(SFC) + SFC)) %>%
+    pull(ROS),
+  pred=augment(update(m9.sros.isim2SFC.mod, ~.-sqrt(SFC) + SFC)) %>%
+    pull(.fitted))
+
+```
+
+### [Figure 4, high influence]
+
+```{r label=Fig4, echo=FALSE}
+#Do nlstools jackknife resampling to identify overly influential obs
+#do this on crisiCon, crisimCon, 
+
+#jack.crisiCon <- nlstools::nlsJack(sf.con.mod)  #old, fixed a
+jack.crisiCon <- nlstools::nlsJack(m12.conISI)
+#summary(jack.crisiCon)
+#crisiCon: rows 10, 28, 50, 51, 53 (s.con2)
+
+jack.crisimCon <-nlstools::nlsJack(m13.conSa)
+#jack.crisimCon <-nlstools::nlsJack(sf.crisimCon.mod)
+#summary(jack.crisimCon)
+#crisimCon: rows 10, 28, 53
+
+hisig.con <- c(10, 28, 53)
+
+jack.crisimAgg <-nlstools::nlsJack(m11c) #s.fires.agg
+#28, 52, 54, 62, 90 #omit 85 - no SFC; omit 93, no c influence
+
+jack.crisiAgg <-nlstools::nlsJack(m10.agISI) 
+#28, 60, 61, 62, 90, 93  #only points sig. to both b and c
+
+hisig.agg <- c(28, 52, 54, 62, 85, 90, 91)
+#for lm models, use broom::augment to run Cook's D
+#high influence: D >1, or 0.5, or 4/n
+#n=84 #aggregate with SFC
+#n=91 #aggregate full
+#n=51 #con no torch
+#4/n = 0.04 - 0.08
+
+#Just pull high cook's D values
+cook.isim2sfc <- broom::augment(m9.sros.isim2SFC.mod) %>%
+  select(1:4, .cooksd) %>%
+  filter(.cooksd > 0.075) %>% #good enough for 4/n for n=53
+  mutate(isi.m=sqrt(`I(isi.m^2)`) %>% as.numeric(), 
+         SFC=`sqrt(SFC)`^2)
+#needs the 'as.numeric' to plot
+
+cook.ISI2sfc <- broom::augment(m7.sros.ISI2SFC.mod) %>%
+  select(1:4, .cooksd) %>%
+  filter(.cooksd > 0.077) %>%
+  mutate(ISI= sqrt(`I(ISI^2)`) %>% as.numeric(), 
+         SFC=`sqrt(SFC)`^2)
+
+#cook.isim2sfc %>% top_n(.cooksd, n=10) %>% arrange(desc(.cooksd)) %>% select(1:3, .cooksd)
+#cook.ISI2sfc %>% top_n(.cooksd, n=10) %>% arrange(desc(.cooksd))
+#isim2sfc: rows 28, 52, 88, 60, 51
+#num: 117, 68, 232, 204
+#ISI2sfc: rows 58, 28, 88, 60, 59
+
+#model labels
+lab1 <- 'M9c: \nSFC=0.75 \nSFC=3.0' #change to dynamic label 
+lab2 <- 'M11c'
+lab3 <- 'M13'  #
+lab4 <- 'M19'
+
+sf.m14 <-function(ws, mcf) {
+  predict(m14.power, newdata=data.frame(ws=ws, MC.FFMC=mcf)
+  )        
+}
+
+# sf.m17 <- function() {
+#   predict(m17.power.sa, newdata=list(MC.SA=8, ws=ws))
+# }
+
+fig4b <-fig4 +
+  # geom_point(data=cook.isim2sfc, shape=5, colour='black', 
+  #            size=5) + #diamonds around high Cook's D vals
+  geom_point(data=s.fires.agg %>% slice(hisig.agg) %>% 
+              select(fire, ISI, isi.m, ROSc, FT, SFC), shape=2,
+             colour='black', size=5) + #triangles - influential to agg mods
+  geom_point(data=s.fires.con2 %>% slice(hisig.con) %>% 
+              select(fire, ISI, isi.m, ROSc, FT), shape=5,
+              colour='black', size=5) + #diamonds - influ to con mods
+  stat_function(fun=sf.isim2sfc075.fun, color='purple', linetype='dashed') + #m9, SFC=1
+  stat_function(fun=sf.isim2sfc3.fun, colour='purple',
+                linetype='dotted') +
+#  stat_function(fun=sf.isim2sfc3.fun, color='red') +
+#stat_smooth(data=powersacon.df, colour='red', method='gam') + #m17
+  stat_function(fun=fun.m13, color='red') + #asy slope, con isi.m
+  stat_function(fun=fun.m11c, colour='brown4') + #asy slope, agg isi.m
+  stat_function(fun=fun.m19ppdf.lin, colour='gray4') +
+  geom_text(x=24, y=sf.isim2sfc.fun(isim=24, sfc=1)-2, 
+            label=lab1, #m9 label
+            colour='purple', size=4, hjust=0) +
+  # annotate("segment", arrow=arrow(), x = 24, 
+  #          xend = 23, y = sf.isim2sfc075.fun(23), 
+  #          yend = sf.isim2sfc075.fun(22)) + 
+  # annotate("segment", arrow=arrow(), x = 24, 
+  #          xend = 20, y = sf.isim2sfc075.fun(20), 
+  #          yend = sf.isim2sfc3.fun(20)) + 
+  geom_text(x=24, y=fun.m11c(24)+1, label=lab2, 
+            colour='brown4') + #m11
+  geom_text(x=19, y=fun.m13(19)+1,#y=fun.powersa(ws=25, mcsa=8.7), 
+            label=lab3, #m13
+            colour='red') +
+  geom_text(x=20, y=fun.m19ppdf.lin(20) + 0.5, label=lab4, colour='gray4') +
+  labs(x=expression(ISI[sa]), y='ROS (m/min)', size=expression(SFC~(kg/m^{2})), ## ~ is space; ^{2} is superscript 2 for squared term
+       colour='Fuel type') +
+  coord_cartesian(xlim=c(0, 26), ylim=c(0, 14)) +
+  scale_y_continuous(breaks=seq(0, 14, 2)) +
+  scale_x_continuous(breaks=seq(0, 26, 4))
+  
+fig4c <- fig4b +
+  theme(legend.position=c(x=0.2, y=0.8),
+        legend.box='horizontal',
+        legend.box.background=element_rect(),
+        legend.box.margin=margin(1,1,1,1))
+
+#fig4c
+
+```
+
+
+### [Fig 5]
+
+```{r label=Fig5, echo=FALSE}
+# lab5 <- 'm15'
+# lab6 <- 'm13'
+
+#Points with ISI/mc
+#For M16, can't show low ISI
+ROS.power.points <- fun.m16(
+  ws=wind.range, ffmc=92) #ROS using power mod; ffmc91.7
+ROS.power.points2 <- fun.m16( #for mid range
+  ws=wind.range, ffmc=89) #ROS with ffmc88
+ROS.power.points3 <- fun.m16(
+  ws=wind.range, ffmc=82) #ROS w/ ffmc84.4
+isi.power.points <- ISI(ws=wind.range, ffmc=92)
+isi.power.points2 <- ISI(ws=wind.range, ffmc=89)
+isi.power.points3 <- ISI(ws=wind.range, ffmc=82)
+
+power.df <-data.frame(ws=wind.range, 
+                      ROS=ROS.power.points,
+                      ISI=isi.power.points)
+power2.df <-data.frame(ws=wind.range, 
+                       ROS=ROS.power.points2,
+                       ISI=isi.power.points2)
+power3.df <-data.frame(ws=wind.range, 
+                       ROS=ROS.power.points3,
+                       ISI=isi.power.points3)
+powercon.df <-bind_rows(power.df, power2.df, power3.df)
+
+#build a data frame for m20 in ISI units
+wind.range4 <- seq(0, 45, by=0.5)
+ISI.ws.points <- ISI(ffmc=90.5, ws=wind.range4)
+ws.m20 <- m20(wind.range4)
+
+m20.isiunits <- data.frame(ws=wind.range4, ISI=ISI.ws.points, ROS=ws.m20)
+
+#Figure 5 
+#valid3 is just for graphing
+valid02 <- filter(valid, Source!='Schroeder 2012') %>% #Schroeder data is kinda anomalous
+  mutate(ISI.jit=ifelse(Plot %in% c('88-31', '88-35'), 
+                        ISI+jitter1, ISI),
+         ROS.jit=ifelse(Plot %in% c('88-31', '88-35'),
+                        ROS+jitter2, ROS))
+
+
+valid3 <- valid2 %>% 
+  mutate(ROS=ROS2,
+  ISI=ifelse(Plot %in% c('88-31', '88-35'), 
+                        ISI+jitter1, ISI),
+  ROS=ifelse(Plot %in% c('88-31', '88-35'),
+                        ROS+jitter2, ROS)) %>%
+  select(Source, ISI, ROS, Plot, WS, FFMC, mc.FFMC)
+
+#labels
+
+#
+fig5.2 <- ggplot(s.fires.con, aes(x=ISI, y=ROS)) + 
+  coord_cartesian(ylim=c(0, 30), xlim=c(0, 40)) + #set graph limits
+  annotate(
+    'rect', xmin=20, xmax=45, ymin=0, ymax=30,
+    fill='grey80',
+    alpha=0.5
+  ) +
+  scale_colour_manual(
+    name='Fire observations', 
+    values=c('Training fires'='black',
+             'Validation fires'='green3')) +
+  geom_point(aes(colour='Training fires'), alpha=0.6) + #main data fires
+  geom_point(aes(colour='Validation fires'), data=valid3, alpha=0.6) +
+  # stat_smooth(data=powercon.df, colour='red',
+  #             method='gam', linewidth=0.5)+  #new m16 model work
+  geom_line(data=power.df, colour='brown', linetype='dotted') + #m16.ffmc92
+  geom_line(data=power2.df, colour='brown', linetype='dashed') + #m16.ffmc89
+  #geom_line(data=power3.df, colour='black', linetype='longdash') +
+  stat_function(fun=fun.m12, xlim=c(0, 50), colour='purple3') + #sl.asy
+  stat_function(fun=fun.m3, xlim=c(0, 50), colour='blue') + #fixed
+  #stat_function(fun=sf.powersa, xlim=c(0, 70), colour='red')+ #power func
+  #geom_point(data=m20.isiunits, colour='black', size=1.5) +  #nah - doesn't work
+  #stat_function(fun=asym4, xlim=c(0, 50), 
+  #              colour='gray', linetype='dashed') + #asymptote
+  stat_function(fun=c4s, colour='darkgrey') +
+  stat_function(fun=c6s, colour='darkgrey') +
+  geom_text(label='M12', x=32, y=fun.m12(30)+2, colour='purple3') +
+  geom_text(label='M3', colour='blue', x=28, y=fun.m3(28)+4) +
+  geom_text(label=expression('M16:FFMC 92'), colour='brown', x=38, #careful.x in ISI, not ws
+            y=fun.m16(ws=38, ffmc=92)+2) + #fun.power= m16
+  geom_text(label=expression('M16:FFMC 89'), colour='brown', x=37, 
+            y=fun.m16(ws=45, ffmc=89)-1) + #fun.power= m16
+  geom_text(x=8.7, y=c4s(9)+3, label='C-4s', colour='darkgrey') +
+  geom_text(x=14.5, y=c6s(14.5)+2, label='C-6s', colour='darkgrey') +
+  labs(x='ISI', y='ROS (m/min)') +
+  theme_classic()+
+  geom_text(x=32, y=2, label='Extrapolation range', colour='#4B4B4B4B')
+
+fig5.3 <- fig5.2+
+  scale_x_continuous(breaks=seq(0, 40, by=4)) +
+  scale_y_continuous(breaks=seq(0, 30, by=2)) +
+  theme(legend.position=c(0.11, 0.8))+
+  theme(legend.title=element_blank())
+
+#fig5.3
+
+```
+
+
+###[Table A1: Variable matrix]
+
+```{r label=VarMatrix, echo=FALSE, warnings=FALSE}
+lp.mods.lst2 <- summary(lp.mods2)[[7]] 
+lp.mods.lst3 <- summary(lp.mods3)[[7]] 
+#uses lp.mods2 from the 'Complex modelling attempts' section
+
+#following Perplexity code
+wh <- summary(lp.mods3)$which  #generates rows=models, cols=(intercept, preds)
+
+wh.df0 <- as.data.frame(wh) %>% select(-1) %>%  #get rid of intercept
+  rownames_to_column('model_label') %>%
+  mutate(model_id=row_number())
+
+#identify which columns are predictors (all except model_id)
+pred_cols <- setdiff(names(wh.df0), c('model_label', 'model_id'))
+
+#model size per model
+wh.df <- wh.df0 %>%
+  mutate(
+    mod_size = rowSums(across(all_of(pred_cols))))
+
+#rank models within each size by current order
+wh.models <- wh.df %>%
+  distinct(model_id, mod_size) %>%
+  group_by(mod_size) %>%
+  arrange(model_id, .by_group=TRUE) %>%
+  mutate(model_rank=row_number()) %>%
+  ungroup() %>%
+  filter(mod_size <= 5, model_rank <=4) # keep only sizes up to 4, best 3 #chg
+
+#expand to predictor level
+wh.long <- wh.df %>%
+  inner_join(wh.models, by=c('model_id', 'mod_size')) %>%
+  pivot_longer(
+    cols=all_of(pred_cols),
+    names_to = 'predictor',
+    values_to = 'included') %>%
+  filter(included)
+  
+#for each (mod_size, predictor), keep the *best* model
+#based on frequency and best rank among those
+by.size.pred <- wh.long %>%
+  group_by(mod_size, predictor) %>%
+  summarize(
+    freq = n_distinct(model_rank),
+    best_model_rank = min(model_rank),
+    .groups = 'drop'
+  )
+
+#Build a score - higher freq is better, lower best_model_rank is better
+#use min_rank on that score to deal with ties, and make gaps after ties
+ranked <- by.size.pred %>%
+  group_by(mod_size) %>%
+  mutate(
+    score = (-freq) * 10 + best_model_rank,  #any monotone transform is ok
+    pred_rank = min_rank(score)  #for ties: 1, 1, 3 pattern
+  ) %>%
+  ungroup()
+
+#keep only top 3 preds per size
+# rank.top3 <- ranked %>%
+#   group_by(mod_size) %>%
+#  # filter(pred_rank <=3) %>%
+#   ungroup()
+
+#label columns by size only: best1, etc.
+rank.top3b <- ranked %>%
+  mutate(
+    col_name=case_when(
+    mod_size==1 ~ 'Best1v',
+    mod_size==2 ~ 'Best2v',
+    mod_size==3 ~ 'Best3v',
+    mod_size==4 ~ 'Best4v',
+    mod_size==5 ~ 'Best5v',
+    TRUE ~ NA_character_)
+  ) %>%
+  filter(!is.na(col_name))
+
+nice_table <- rank.top3b %>%
+  select(predictor, col_name, pred_rank) %>%
+  distinct() %>%
+  pivot_wider(
+    names_from = col_name,
+    values_from = pred_rank)
+
+# new.preds <- c(expression(ISI[sa]^{2}),
+#                expression(ISI^{2}), expression(ISI[sa]),
+#                'ISI', 'FTPPDF', 'FFMC', paste0(expression(mc[sa]),'_D3'),
+#                'FFMC')
+
+nice_table2 <- nice_table %>% arrange(Best1v, Best2v) #%>%
+#  mutate(predictor=new.preds)  #doesn't work
+
+```
+
+```{r label=T.A1, echo=FALSE, warnings=FALSE}
+#make pretty with gt()  Table A1
+t.a1 <- nice_table2 %>%
+  gt(rowname_col='predictor') %>%
+  tab_header(
+    title='Matrix of predictors using best ROS models',
+#    subtitle='Values indicate predictor frequency scores'
+  ) %>%
+  tab_spanner(
+    label='Values indicate ranking of best 1-5 variable (Best1v, Best2v, etc.) models, excluding intercept',
+    columns=c(Best1v, Best2v, Best3v, Best4v, Best5v)
+  ) %>%
+  #NA values
+  fmt_missing(
+    columns=everything(),
+    missing_text = '-'
+  ) %>%
+  tab_options(
+    table_body.hlines.width =px(0),
+    table_body.vlines.width=px(0),
+    column_labels.border.bottom.width =px(0),
+    table.font.size = px(11),
+    heading.align ='left',
+    table.border.top.width =px(1),
+    table.border.top.style ='solid', 
+    table.border.bottom.width = px(1),
+    table.border.bottom.style ='solid' 
+  )
+  
+#t.a1
+
+```
+
+### [Table 2: Expected accuracy, Q90]
+
+```{r label=expectAcc, echo=FALSE, warnings=FALSE}
+
+#MAPE
+#sros.isim2SFC.mod
+#m9
+preds9 <- broom::augment(m9c) %>% #was m9.sros.isim2SFC.mod 
+  select(ROSc, `I(isi.m^2)`, .fitted) %>% #`I(isi.m^2)`
+  rename(ROS=ROSc, pred9=.fitted) %>%
+  mutate(isi.m=sqrt(`I(isi.m^2)`),
+         ape=abs((ROS-pred9)/ROS),
+         diff=abs(pred9-ROS))
+
+#MAPE table, M9
+#sros.isim2SFC.mod
+mape.m9 <- preds9 %>% #isi.m 12 appears to be a threshold
+  group_by(ISI_sa=if_else(isi.m < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred9, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAPE=mean(ape) %>% round(2), 
+            Q90APE=quantile(ape, 0.9) %>% round(2)) %>% #MAPE and 90th of APE
+  ungroup() 
+
+# mape.m9 %>% 
+#  gt()
+
+#MAE table, M9
+mae.m9 <- preds9 %>% #isi.m 12 appears to be a threshold
+  group_by(ISI_sa=if_else(isi.m < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred9, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAE=mean(diff) %>% round(2), 
+            Q90AE=quantile(diff, 0.9) %>% round(2)) %>% #MAE and 90th of AE
+  ungroup() 
+
+pred.table9 <- full_join(mae.m9, mape.m9) %>%
+  mutate(Model='M9')
+
+
+#exp.acc
+
+#Revised method - do Q90 / Over-Under tests for M12, M16, M20; also validation
+
+#chg to m12, m16, m20
+preds12 <- broom::augment(m12.conISI) %>% #
+  select(ROS, ISI, .fitted, .resid) %>% #`I(isi.m^2)`
+  rename(pred12=.fitted) %>%
+  mutate(ape=abs((ROS-pred12)/ROS),
+         diff=abs(pred12-ROS))
+
+preds20 <- s.fires.con %>% select(ws, ISI, ROS) %>%
+  mutate(pred20=m20(ws),
+         .resid=ROS-pred20) %>%
+  mutate(ape=abs((ROS-pred20)/ROS),
+         diff=abs(pred20-ROS))
+
+preds16 <- s.fires.con %>% select(ws, FFMC, ISI, ROS) %>%
+  mutate(pred16=fun.m16(ws=ws, ffmc=FFMC),
+         .resid=ROS-pred16) %>%
+  mutate(ape=abs((ROS-pred16)/ROS),
+         diff=abs(pred16-ROS))
+  
+#MAPE table 
+mape.m12 <- preds12 %>% #isi 12 appears to be a threshold
+  group_by(ISI=if_else(ISI < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred12, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAPE=mean(ape) %>% round(2), 
+            Q90APE=quantile(ape, 0.9) %>% round(2)) %>% #MAPE and 90th of APE
+  ungroup() 
+
+mape.m20 <- preds20 %>% #isi 12 appears to be a threshold
+  group_by(ISI=if_else(ISI < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred20, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAPE=mean(ape) %>% round(2), 
+            Q90APE=quantile(ape, 0.9) %>% round(2)) %>% #MAPE and 90th of APE
+  ungroup() 
+
+mape.m16 <- preds16 %>% #isi 12 appears to be a threshold
+  group_by(ISI=if_else(ISI < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred16, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAPE=mean(ape) %>% round(2), 
+            Q90APE=quantile(ape, 0.9) %>% round(2)) %>% #MAPE and 90th of APE
+  ungroup() 
+
+#MAE table
+mae.m12 <- preds12 %>% #
+  group_by(ISI=if_else(ISI < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred12, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAE=mean(diff) %>% round(2), 
+            Q90AE=quantile(diff, 0.9) %>% round(2)) %>% #MAE and 90th of AE
+  ungroup() 
+
+mae.m16 <- preds16 %>% #
+  group_by(ISI=if_else(ISI < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred16, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAE=mean(diff) %>% round(2), 
+            Q90AE=quantile(diff, 0.9) %>% round(2)) %>% #MAE and 90th of AE
+  ungroup() 
+
+mae.m20 <- preds20 %>% #
+  group_by(ISI=if_else(ISI < 11, '< 11', '> 11'), #groupBy hi/lo 
+           Prediction=if_else(ROS < pred20, 'Over', 'Under')) %>% #over/under pred 
+  summarize(MAE=mean(diff) %>% round(2), 
+            Q90AE=quantile(diff, 0.9) %>% round(2)) %>% #MAE and 90th of AE
+  ungroup() 
+
+
+pred.table12 <- full_join(mae.m12, mape.m12) %>% mutate(Model='M12')
+pred.table16 <- full_join(mae.m16, mape.m16) %>% mutate(Model='M16')
+pred.table20 <- full_join(mae.m20, mape.m20) %>% mutate(Model='M20')
+
+pred.table <- bind_rows(pred.table12, pred.table16, pred.table20) %>%
+  select(Model, everything())
+
+tab3 <- full_join(pred.table, q90.v.all) %>% arrange(Model, ISI, Prediction) %>%
+  rename('ISI/ISI_sa'=ISI) %>%
+  full_join(pred.table9 %>% rename('ISI/ISI_sa'=ISI_sa))
+
+#write.csv(tab3, './Tables/tab3.csv')
+#copy/paste to T1-new / sheet t3
+
+```
+
+
+
+## 1. Introduction
+
+The rate of spread (ROS), or rate of forward advance, of a wildfire is probably its most important behaviour characteristic for fire managers [@vanwagner1965; @Sullivan.Gould2020]. Fire spread studies in Canadian conifer forests often focus on crown fire behaviour, featuring high spread rate and intensity, a rain of lofted embers, and few suppression options [@alexander2016]. And yet in the chronology of fire events, most days between ignition and extinction feature only ground or surface fire behaviour [@wang2014]. Surface fires can often be safely and routinely actioned by suppression crews and equipment [@wheatley2022], and managers must be able to estimate the speed and intensity of fires even when crown fire activity is unlikely.
+
+### Surface fire spread in the Canadian Fire Behavior Prediction System
+
+Surface fire spread models have been incorporated into previous Canadian fire behaviour modelling studies, though they have rarely been the focus. The present Fire Behavior Prediction (FBP) System features fuel-type specific models encompassing the full range of surface through crown fire behaviour for a small number of distinct fuel complexes [@forestrycanadafiredangergroup1992; @tymstra2010]. For most conifer and mixedwood fuel types, ROS models do not discriminate between surface and crown fire behaviour but rather assume a gradual transition; this was a deliberate decision discussed during the system's development [@vanwagner1989a]. 
+
+Since the FBP System was released, a number of fire modelling systems have been developed that specify the type of fire predicted under given weather and moisture inputs. In Canada, CFIS (Crown Fire Initiation and Spread), CFIM (Crown Fuel Ignition Model), Conifer Pyrometrics, and the forthcoming 'next generation' FBP System all describe or anticipate such prediction schemes [@Alexander.etal2006a; @perrakis2020; @cfsfiredangergroup2021; @cruz2006a]. However, no explicit surface fire models have yet been described. In the US, the Rothermel surface ROS model [@rothermel1972] has been used operationally for over 40 years [@andrews2018], though its required inputs and US-focus have largely kept it out of operational use in Canada. Elsewhere, research models using a range of empirical or quasi-empirical approaches [@sullivan2009; @fernandes2009; @tanskanen2007] have also been published for predicting surface fire behaviour (ROS, fire intensity, etc.) in forests under given weather conditions.
+
+We first review the surface fire options that exist in the current FBP System for fuels lacking a flammable overstory: deciduous forests (D-1, D-2), open vegetation (i.e. grassland; O-1), and scattered logging slash (S-1 through S-3) [@forestrycanadafiredangergroup1992; @wotton2009]. As with the integrated (surface and crown fire) conifer ROS models, initial sROS equations are based on the sigmoidal Chapman-Richards function [@vanwagner1989a]. 
+
+$$ROS=a(1-e^{-b\cdot ISI})^c$$ [Eq.1].
+
+In this equation, the *a* parameter represents a horizontal asymptote ('levelling off value'); the *b* and *c* parameters are assigned or fitted from data [@forestrycanadafiredangergroup1992]; and *ISI* represents the Initial Spread Index from the Fire Weather Index (FWI) System [@vanwagner1987]. Newer surface fire models have also been developed for grass [@wotton2009b; @kidnie2015] and proposed for Atlantic shrublands [@Pepin.Wotton2020]. A few older sROS models were previously published based on individual field experiments [e.g., @Lawson1972], but these data were eventually incorporated into the broader-scope FBP fuel type functions.
+
+### CE Van Wagner's surface fire models
+
+Shortly after the FBP System was released, CE Van Wagner (CEVW) proposed a theoretical dual equilibrium conifer crown fire model concept. This involved two notional functions for a given conifer stand: the first described the expected ROS of crown fires, *RSC*, while the second represented "all possible surface fires", *RSS* [@vanwagner1989a]. CEVW's well known crown fire initiation model could then be used to estimate the transition point between the two [@vanwagner1977a]. The *RSS* function parameters appeared in the FBPS report in the form of the surface fire portion of the 'C-6 Conifer Plantation' fuel type: *a*=30, *b*=0.080, *c*=3 [@forestrycanadafiredangergroup1992]. Two additional RSS-type models and parameters were published the following year associated with surface fire spread in immature and mature jack pine (*Pinus banksiana*) stands in Ontario [@vanwagner1993a]. The immature pine model was linked to experimental observations associated with the C-4 fuel type [@stocks1987b]: "C-4s": *a*=20, *b*=0.20, *c*=5; while a mature pine RSS model was associated with some of the experiments from the C-3 model [@stocks1989]; "C-3s": *a*=15, *b*=0.05, *c*=2 [@vanwagner1993a]. No statistics or other sources were provided for the origin of these models (C-3s, C-4s, C-6s); it appears they were proposed based on iteration and visual inspection alone. Figure 1 compares these RSS functions together the D-1 and C-3 FBP System models, plotted against *ISI*.
+
+```{r}
+fig1
+```
+*Figure 1. Comparison of surface fire rate of spread (ROS) models from the FBP System (C-6s, D-1) and [@vanwagner1993a] (C3s, C4s). The full C-3 model (continuum of surface to crown fire ROS) is included for comparison purposes. ISI refers to the Initial Spread Index.*
+
+### Objectives
+
+The objective of this study was to use the Canadian database of experimental fires to produce simple empirical models for estimating the ROS of surface fires burning beneath the canopy of hemi-boreal forest stands. Such models can be incorporated into dynamic fire behaviour predictions systems, where surface fire, crown fire initiation, and crown fire spread are modelled as separate but related processes [@scott2001; @perrakis2020; @cfsfiredangergroup2021]. Secondary objectives were to evaluate fuel type differences (data permitting) and to quantify the performance of existing models of surface fire spread.
+
+
+## 2. Methods
+
+### Fire database
+
+The main source data for these analyses is a slowly growing database of field-scale experimental burns conducted at various sites across Canada since the mid-20th century, presently ranging from 1960-2020. Most of these data have previously been described and analyzed [@alexander1990; @cruz1999a; @perrakis2023], but never before for the purpose of developing operational surface fire models. Over 120 observations of fire behaviour originated from field-scale experimental burn plots (median size: 0.4 ha) in boreal and sub-boreal green conifer forests, including surface and crown fires. Fire records include weather and FWI indices, ROS, fuel consumption (surface and canopy fuels, in certain cases), and observed type of fire; crown fires were further characterised as passive or active, according to Van Wagner's typology [@vanwagner1977]. (For most site and experimental descriptions see [@perrakis2023], Supplemental Material). 
+In addition to the healthy conifer observations, 41 surface fires from other forest types were used to bolster the dataset and provide further insight on sub-canopy fires. These include 2 surface fires from 'red-attack' stage mountain pine beetle-killed lodgepole pine in BC [@perrakis2014]; 32 fires in deciduous forests, including 6 fires from trembling aspen (*Populus tremuloides*) stands of the northeastern US [@alexander1989a]; 14 fires in aspen in north-central Alberta [@quintilio1991]; and aspen (9), oak (*Quercus* sp.) (2), and aspen-dominated mixedwood (1) fires in eastern Ontario [@vanwagner1973]. Finally, seven experimental surface fires in Ponderosa pine (*P. ponderosa*) - Douglas-fir (*Pseudotsuga menziesii*) stands (PPDF) in southern British Columbia were also included, analyzed somewhat uniquely due to their herbaceous, seasonally-sensitive understory, discussed in further detail below.  
+
+To supplement the experimental data, a few well-documented wildfire observations were included in the analysis, typically occurring under higher fire danger conditions than most of the experimental dataset. Out of the full database of `r nrow(fd.all)` observations, `r nrow(fd.all %>% filter(CFI1==0))` were described as surface fires in primary sources and are used in for surface ROS modelling.
+
+Since the data were assembled from several different experiments over multiple decades, sampling methods were somewhat inconsistent and some key attributes were not measured at all sites. Potentially useful, but absent, information included depth of litter and duff layers, stand density and volume, and understory vegetation characteristics. Weather information, while generally conforming to the FWI instrumentation and measurement guidelines [@lawson2008], was rudimentary by modern standards. The breadth of experiments lends some resilience to the resulting models, but also means significant variability is to be expected around mean values due to these  discrepancies.  
+
+
+### Wind, moisture, and spread indices
+
+It has long been known that ambient wind speed is one of the most important predictors of ROS [@vanwagner1968; @catchpole1998; @rothermel1972]. However, predicting the wind properties that influence sub-canopy surface fire requires detailed information on vegetation-wind interactions, including effects of understory and overstory vegetation as well as edge effects from canopy openings [@moon2019; @schlegel2015]. Although this approach has been used in the US and elsewhere, it demands fine-scale vegetation data which is unavailable for past experimental fires and is often impractical in operational settings. The present models therefore rely on the standard 10 m open wind speed (*WS~10~*), the value measured in most field experiments and used in operational wildfire forecasts [@lawson2008]. This means that model predictions are expected to be imprecise when applied across widely varying forest structure and density conditions [@chen1999; @ma2010].
+
+We anticipated that wind speed and fuel moisture content would be primary variables of interest, consistent with longstanding theoretical understanding of fire processes [@curry1940; @vanwagner1968; @campbell-lochrie2021] and most existing empirical models [@fernandes2009; @sullivan2009]. In particular, the aforementioned unitless *ISI* that combines empirical functions representing *WS~10~* and fuel moisture influences [@vanwagner1987] is well-known in Canada as the main independent variable used for predicting ROS in the FBP System [@forestrycanadafiredangergroup1992]. Other FWI components were also examined: the Fine Fuel Moisture Code, *FFMC*, and Duff Moisture Code, *DMC*. Since standardized measurements of litter moisture were not available across the fire database, FWI codes were used in lieu and have been shown to be generally reliable  [@wotton2009a; @whitehead2008]. The influence of surface fuel consumption (*SFC*) was also tested, which was measured on most fires but must be estimated or modelled separately for prediction purposes. 'Fuel type' is the term presently used to identify the dominant forest overstory species associated with a particular plot or wildfire, and was tested as a categorical variable in analyses. 
+
+In addition to the base *ISI*, which is calculated from the wind speed and *FFMC* [@vanwagner1987], we also explored a modification using a more sensitive stand-adjusted moisture content (*mc~sa~*) model [@wotton2007; @perrakis2023]. The *mc~sa~* combines the effects of the FFMC and DMC indices along with categorical stand type, density, and season variables for directly predicting the moisture content of surface litter, resulting in a considerably more flexible predictor variable than the *FFMC* alone. The *mc~sa~* was combined with wind speed using the same *ISI* formula, but with the *mc~sa~* in place of the *FFMC*-based *mc*. The full *ISI~sa~* equation is provided here for completeness:
+
+$$ ISI_{sa}=0.208\cdot (e^{0.05039\cdot WS_{10}}) \cdot (91.9 \cdot e^{-0.1386\cdot mc_{sa}}) \cdot \left[ 1+\frac{mc_{sa}^{~~~5.31}}{(4.93\cdot 10^7)}) \right]  $$ [Eq.2].
+
+### Model building
+
+For model feature selection, we first set up a standardized variable test, including all available weather and fuel predictors: *WS~10~*, *FFMC*, *mc~sa~*, *DMC*, *ISI*, *ISI~sa~*, *SFC*, fuel type, and stand density class ('light', 'moderate', and 'dense' classes, as defined by [@wotton2007]), as well as transformed terms: *WS~10~*^2^, *ISI^2^*, *ISI~sa~^2^*, *SFC^2^*, and *sqrt(SFC)*. All variable combinations (1-5 predictors) were tested using an exhaustive variable search with the R function 'leaps::regsubsets()' [@lumley2024]. We also tested two types of non-linear responses to *ISI* and *ISI~sa~*. The first used a modification of the sigmoidal Chapman-Richards equation (eq. 1). The horizontal asymptote in equation 1, *a*, was replaced with a linear function, $y=m \cdot ISI+i$ [Eq.3], where *m* and *i* are slope and y-intercept parameters, respectively. At high *ISI* values, ROS therefore approaches the value of *y*:
+
+$$
+ROS=(m \cdot ISI + i) \cdot (1-e^{-b \cdot ISI})^c
+$$
+
+[Eq.4].
+
+This oblique linear asymptote form is believed to be more realistic for representing subcanopy ROS under more severe (drier, windier) conditions compared with the fixed asymptote value in equation 1.
+
+The second nonlinear form was adapted from the flexible power law form previously used by several authors for various forms of empirical fire models [@tanskanen2007; @fernandes2009; @anderson2015]. This equation uses wind speed and litter moisture (*mc*) as separate predictors, and can fit additional coefficients to variables such as ground slope and fuelbed depth, when available [@fernandes2009]. Since none of our fires were on sloped terrain and most lacked forest floor depth data, we tested the following modified version: 
+$$
+ROS=a \cdot WS_{10}\ ^b \cdot (e^{-mc})^c
+$$
+[Eq. 5]. Here, *mc* represents the estimated litter moisture content using either the *FFMC* or *mc~sa~* estimates, and *a*, *b*, and *c* are fitted parameters. This function has several potential advantages, including separate wind and moisture influences (rather than combined, as in the *ISI*), and fitted *WS~10~* and *mc* exponents rather than assuming a constant (eq. 1) or linear (eq. 4) asymptote to the *ISI* function under high fire danger conditions. 
+
+Potential fitted models were compared using several evaluation metrics: root mean squared error (RMSE), mean absolute error (MAE), mean absolute percentage error (MAPE), and Efron's pseudo R-squared (ER2). ER2 is a measure that is appropriate for comparing the variability represented by models when widely-divergent predictor forms are being compared, including linear, non-linear, and forced-intercept models [@Mangiafico2015]. All analyses were performed in RStudio 2024.04 (Posit Software, Boston, MA, USA) with R version 4.2.1.
+
+### Grass curing in Ponderosa Pine fires
+
+For the PPDF fires, we sought to incorporate the effects of understory grass and herbaceous curing. Degree of curing is a highly influential factor influencing fire spread in grasslands [@cruz2015b] and graminoids represent an important part of the understory fuelbed in these forests [@ducherer2009; @ducherer2013]. Although testing an ROS model incorporating the degree of curing (*C*) would require much more data, we estimated fire spread in these stands under peak seasonal conditions based on certain assumptions from known grassland fire spread mechanisms. PPDF ROS observations were normalized, following Cheney [@cheney1995], to a nearly fully cured grass condition (95% *C*), representing early spring or late summer conditions associated with high fire danger.  
+
+We assumed that grass and forb curing in PPDF stands would be half as influential compared to the effects of *C* in a true grassland, since fire spread must also be influenced by other fuelbed elements, such as needles and woody debris [@nyberg1979]. While grass biomass in these stands only represents a fraction (\~3 %) of the total available surface fuel [c.f. @nyberg1979], grass curing has been observed by operational practitioners to have a strong influence on ROS in Ponderosa pine stands [@beck2003]. Based on that assumption and the FBP *C* factor equations, we calculated new full cured ROS values for these plots for use in the main analysis. Calculations and additional details for PPDF fires are provided in Appendix A.
+
+## 4. Results
+
+### Initial data exploration and model building
+
+Before fitting surface fire models, the database of combined surface and crown fire observations was explored for overall trends and patterns. Among `r nrow(fd.all)-nrow(d1.fires)` fires in conifer stands, a clear, though noisy linear relationship is evident between ROS and type of fire, as shown in an ROS-*WS~10~* graph (Fig. 2).
+
+```{r}
+fig2
+```
+*Figure 2. Overview of rate of spread (ROS) of conifer fires, including surface and crown fire observations by open wind speed (WS~10~). Observations are organized by type of fire, with lines showing fitted trends. S, PC, and AC refer to surface, passive crown, and active crown fire types, respectively. The black line represents the 'M20 % model' for surface fire behaviour:* 
+$ROS=0.20 \times WS_{10} $ *(ROS in m min-1; WS~10~ in km h-1).*
+
+
+Surface fire ROS ranged from `r min(fd.ros %>% filter(FiT2=='S') %>% pull(ROS))` - `r max(fd.ros %>% filter(FiT2=='S') %>% pull(ROS))` m min^-1^. In conifer stands, surface and passive crown fire observations overlapped for ROS \> \~4 m min^-1^ (Fig. 2), and most fires' sROS values were well below the maximum value (95th percentile sROS of `r quantile(filter(fd.ros, FiT2=='S')$ROS, 0.95)` m min^-1^.). The fitted linear trends in Fig. 2 represent very simple baseline models for conifer ROS observations based on type of fire and wind speed. While the relationship is highly variable for passive and active crown fires, it is much closer for surface fires, showing the lowest variance of the three fire types (Model 1 (m1), n= `r fd.ros %>% filter(FiT2=='S') %>% nrow()` ; RMSE=`r rmseM1 %>% round(2)`, adjusted *R^2^* = `r m1.r2`). Noting that the intercept was small and nonsignificant ($\beta_0$=`r round(m1.int, 2)`, *P*=`r round(m1.sig, 3)`) and the fitted slope between 1/5 and 1/4 ($\beta_1$= `r m1.slope`), some simple heuristic models were evaluated, as $ROS=\beta_1 \cdot WS_{10}$, with both values in their original units of km h^-1^ and m min^-1^. The best performer was with ROS equal to 20% of WS~10~ (RMSE=`r rmse20 %>% round(3)`; Fig. 2).
+
+### Model evaluation and selection
+
+The extensive search among possible predictor variables revealed *ISI* and *ISI~sa~* to be strong predictors of ROS. The best 1-5 variable sROS predictor combinations all contained one of these variables. In particular, *ISI^2^* or *ISI~sa~^2^* were the best single predictors, depending on the dataset being evaluated. SFC was significant in some models, as was Fuel Type (FT). Model forms using \> 2 predictors were generally non-significant (α=0.05), reflecting the limited sample size and high variability. The matrix of models and frequency of various predictors in the extensive model search can be found in Appendix B.   
+After completing the search, terms not appearing in any of the best 3 combinations were dropped from testing. Certain predictor combinations were also rejected for illogical behaviour or suspected multi-collinearity. For instance, models were rejectived if they included both *ISI* and *ISI~sa~* terms, or included either spread index along with *WS~10~* or *FFMC* (*mc~sa~* in the case of the *ISI~sa~*), since the spread indices already incorporate both wind and  estimated litter moisture influences, and these combinations imply overfitting. 
+
+Following the testing, a matrix of four main sROS model categories were sought: models representing all forest types ('aggregated', AGG) and models exclusively for hemi-boreal conifer forests ('boreal conifer', BOCON); and models using the base FWI predictors (*FFMC*, *ISI*) vs those using the stand-adjusted moisture estimates (*mc~sa~*, *ISI~sa~*). Response functions were mostly forced through the origin due to the known lack of fire spread potential during low wind and high moisture conditions (e.g. ISI \< 2) and in order to produce models usable across a broad range of wildfire conditions (i.e., *ISI* or *ISI~sa~* values of 0–25 or higher). 
+
+### Refined surface fire dataset, FT and SFC
+
+Figure 3 shows sROS observations by *ISI* along with some initial exploratory models (as well as the D-1 FBP model), with fires classified by FT and SFC. While all fires were classed as surface fires in original sources, several observations included non-zero levels of canopy fuel consumption (CFC), suggesting significant crown fuel involvement. Fires with estimated CFC \> 0.2 kg m^-2^ were removed from the dataset in order to exclude fires considered transitional to crown fire. This was Figure 3 also shows a simple linear sROS model based on *ISI* (m2: RMSE=1.53; ER2=0.469), as well as the better-fitting quadratic model forced through the origin using *ISI^2^* (m3: RMSE=1.30; ER2=0.613).
+
+```{r}
+fig3
+```
+*Figure 3. Fire observations showing rate of spread (ROS) by ISI and initial model fitting. Most symbols represent experimental fires except those with a black centre are wildfires. Colours indicate fuel type and fire characteristics as follows: JP: jack pine; S: black spruce or pine-spruce mix; OP: other pine; Decid: deciduous; PPDF: Ponderosa pine-Douglas-fir. Squares represent fires with crown fuel consumption > 0.2 kg m^-2^, therefore questionable as true surface fires (removed from most sROS models). SFC indicates surface fuel consumption (kg m^-2^). Observations with no measured SFC have a black outline and are plotted with the mean overall SFC value (1.0 kg m^-2^). The lines represent linear (gray: Model 2) and quadratic (black: Model 3) ISI models fitted to conifer observations (JP, S, OP); the green line is the FBP D-1 model.*
+
+
+FT differences in the AGG data were significant between all contrasts of conifer, deciduous, and PPDF fuels (Tukey HSD: α=0.05), with deciduous \< conifer \< PPDF in terms of main effects model ROS classes. For the BOCON dataset, FT was defined as follows: there were 19 fires in pure jack pine (JP), 6 in black spruce and pine-spruce (SP), and 26 in stands of other pine species (OP), consisting of red pine (*P. resinosa*), and lodgepole pine (*P. contorta*), including the two fires in MPB-affected stands. While FT appeared significant in several models with the conifer dataset, the only significant contrast was between OP and JP, with OP fires exhibiting slightly slower ROS compared with JP fires (Fig. 3). This contrast was not deemed meaningful and within-conifer FT was then dropped from further testing.  
+
+While SFC did not initially stand out as one of the most influential variables, it was explored further due to its influence on fire intensity. The sqrt(SFC) predictor was significant in several model forms when combined with *ISI*, but not *ISI~sa~*. Density class initially appeared significant, but was dropped due to confounding behaviour with the *ISI~sa~*.  
+
+
+### Final fitted models
+
+Table 1 shows evaluation metrics for a partial list of fitted models, while the full list of tested models and estimates can be found in Appendix C. Table 1 also shows *ROS* predictions at three levels of *ISI* or *ISI~sa~* for comparison. Other variables (FFMC, FT) were assigned values where required for calculation purposes, as noted. The number of observations used varied from `r min(acc.tab4$N, na.rm=T)` to `r max(acc.tab4$N, na.rm=T)`, depending on measured and estimated variables available. Models using SFC excluded observations without estimated SFC, resulting in slightly smaller datasets. Model 1 used all conifer and unaltered PPDF observations (N=67), while other models used either the aforementioned 'AGG' dataset (N=80-93), or the 'BOCON' dataset (N=53-58). Model 3 included all observations originally classed as surface fires, while models 6–18 excluded fires with significant crown fuel consumption, as previously noted. Excluding the FBP and CEVW models (m19–m22), *ISI* or *ISI~sa~* values of 5, 10, and 15 conditions predict mean ROS of `r mean5 %>% round(1)` m min^-1^ (range `r min5` – `r max5` m min^-1^); `r mean10 %>% round(1)` m min^-1^ (range `r min10` – `r max10` m min^-1^) ; and `r mean15 %>% round(1)` m min^-1^ (range `r min15` – `r max15` m min^-1^), respectively. Model forms using the BOCON data (models 3, 12-16) had lower variability and thus better performance (lower RMSE, higher ER2, lower MAE and MAPE) than analogous models fitted to the AGG dataset (models 6-11).
+
+*Table 1. Model forms and evaluation metrics for a subset of fitted sROS models, in order of increasing complexity. Predictor formulae include variables representing 10-metre wind speed (WS~10~), initial spread index (ISI), stand-adjusted ISI (ISI~sa~), surface fuel consumption (SFC, kg m^-2^), litter moisture content, estimated from the Fine Fuel Moisture Code (mc~FFMC~) and stand-adjusted model (mc~sa~), and fuel type (FT). ISI columns represent predicted ROS (m min^-1^) for given models at each predictor level, representing the base ISI (or FFMC and wind speed) or ISI~sa~, depending on model form. Constants used in prediction calculations include FFMC 91 (Models 1, 21), SFC of 1.0 kg m^-2^ (Model 9), and 'conifer' fuel type (Model 16). Evaluation metrics include root mean squared error (RMSE, m min^-1^), mean absolute error (MAE, m min^-1^), mean absolute percentage error (MAPE, %), Efron's R-squared (ER2), and Akaike's Information Criterion (AIC). The predefined functions (not fitted) consist of the C-3S, C-4S, C-6S, and 25%WS models, which were evaluated against the 53 boreal conifer surface fire observations, and the D-1 model evaluated against the 32 deciduous observations.*
+
+```{r}
+tab1.short
+```
+
+Models recommended for operational use vary by choice of dataset (AGG vs. BOCON) and available inputs. A simple and relatively high performing model is based on the *ISI^2^* alone, though only the conifer (m3) model is recommended (ER2=`r acc.tab4 %>% filter(Model=='ISI2.con') %>% pull(ER2)`) rather than the aggregated data model (m6) due to poor performance for the latter (ER2=`r acc.tab4 %>% filter(Model=='ISI2.agg') %>% pull(ER2)`). Non-linear model forms using eqs. 1 or 4 were unable to automatically fit the asymptote parameters, so visual inspection was used to estimate asymptotes (*m*=0.15, *i~agg~*=10, *i~con~*=13, for AGG and BOCON datasets, respectively). These allowed for fitting of relatively high-performing models for the aggregated and conifer datasets (m10-11, m12-13). The best performance overall across the range of data was achieved by the models with separate wind and litter moisture inputs (e.g. m16: ER2=`r acc.tab4 %>% filter(Model=='pow.con.ISI') %>% pull(ER2)`). For the aggregated data models (6-11, 18), best performance was achieved when SFC (m9) or FT (m18) were included as predictors compared with using only wind and moisture variables (*ISI*/*ISI~sa~* or *WS~10~* and *mc*/*mc~sa~*).   
+
+In addition to the fitted models, Table 1 also compares ROS predictions for conifer stands from the CEVW and FBP surface fire functions, as well as the M20 model. For the C-4s and C-6s, high MAE and MAPE values, and very low values for ER2, suggest very poor performance compared to the fire observations. The C-3s, D1, and M20 models, in contrast, are in the lower end of the range of model performance, but otherwise appear to produce unbiased results. When evaluated against the deciduous data alone, the D-1 model produced a reasonably fit to the data with the following diagnostics: RMSE=0.568; MAE=1.297; MAPE=0.988; ER2=0.543.[^1] 
+
+```{r}
+fig4b
+```
+*Figure 4. Surface ROS observations and selected fitted models (labelled lines), shown by stand-adjusted initial spread index (ISI~sa~) level. Colours indicate fuel type as follows: red: boreal conifer; blue: ponderosa pine-Douglas-fir (PPDF) adjusted to 95 %-cured condition; green: deciduous; gray: original PPDF (not modelled). Size indicates SFC, except black outlines indicate missing SFC values, displayed at median value of SFC=1.0 kg m-3. The red line representing model 13 is fitted only to the conifer observations, while the purple (m9) and pink (m11) model lines are fitted to all fuel types except original PPDF. Observations with black centres are documented wildfires and the remainder are experimental fires. Observations surrounded by diamonds or triangles are high influence observations (both fitted parameters) associated with nonlinear conifer (m13) and aggregate (M11) models, respectively, based on jackknife resampling. The purple lines representing model 9 estimates are shown calculated at SFC=0.75 kg m^-3^ (dashed line) and SFC=3.0 kg m^-3^ (dotted line).* 
+
+
+[^1] Note: the dataset for the D-1 model originally described by [@forestrycanadafiredangergroup1992] differs only from present deciduous database by two additional wildfires, excluded here due to a lack of documentation.
+
+
+### *ISI* and *ISI~sa~* sROS models for conifer and aggregated forest types  
+
+Figure 4 shows the final surface ROS dataset plotted by overall fuel type (boreal conifer, deciduous, or PPDF) and SFC against *ISI~sa~*, along with three of the fitted conifer models: m9 (AGG data, two SFC levels), m11 (AGG), and m13 (BOCON). PPDF fires adjusted to 95% curing conditions were used in model fitting (AGG data), while the original observations are also shown but were not used in these models. Certain high-influence observations are highlighted, based on 'jackknife' (leave-one out) resampling. Observations were flagged when the difference between model parameters calculated with and without individual estimates, $\Delta$, was $\Delta>\frac {2 s} {\sqrt{n}}$, where *s* is the standard error of the parameter estimate and *n* is the sample size [@baty2015]. This shows how the high *ISI~sa~* observations, including most of the wildfires in our dataset, were particularly influential on the fitted models. 
+
+Figure 5 shows the boreal conifer observations plotted by ISI, comparing the highest-performing models (m3, m12, and m16) within the data range as well as for extrapolation performance. All three models match the data fairly well, with ER2 values of 0.61-0.80 and some of the lowest AIC values (Table 1). However, outside the range of data, where ISI \> ~20, model predictions diverge widely. Figure 5 also shows the C-6s and C-4s models, which both overpredict compared with the conifer observations.
+
+```{r}
+fig5.ag5
+```
+*Caption: Figure 5. Conifer surface fire observations by ISI and ROS, along with select models discussed in the text. Estimates from fitted models (m3, m12, m16) all perform relatively similarly within the range of data, but differ considerably at higher ISI.*
+
+
+## 5. Discussion
+
+### Operational surface ROS models
+
+Since wildfires spreading under higher danger conditions in conifer stands tend to be crown fires [@vanwagner1977a; @beverly2020; @cruz2022], it is unsurprising that the majority of surface fires in our database occurred during moderate-level fire danger indices and wind speeds. Crown fire occurrence in conifer forests has long been modeled using canopy base height and surface fire intensity [@vanwagner1977], or more recently, surface fuel consumption as a surrogate [@cruz2004; @perrakis2023]. This explains the existence of a few conifer surface fires (in high-CBH pine stands) in our database under high danger conditions (i.e., dry and-or windy: *ISI* \> 10). Our database shows that fires in deciduous stands are broadly similar in ROS to surface fires in conifer stands, perhaps slightly slower-spreading based on the fuel type model (m18; see Appendix D). 
+
+Because of the dearth of experimental data from fires ignited under high danger conditions, a small number of wildfires exhibiting surface fire behaviour were also included to populate the higher range of *ISI*/*ISI~sa~* values. Being few in number, individual high danger observations tended to be highly influential in regression models (Fig. 4). Despite this warning, there is no way of removing these observations without significantly affecting the models and their range of inference. Primary source descriptions that exist for these wildfires [e.g. @vanwagner1965b] reflect their age and simple estimation methods; we would expect high error with such a dataset [@filkov2018], and some of the highest ROS observations are likely overestimates of actual spread rate. Overall, our surface fire database represents a range of ROS values (0.3–12.0 m min^-1^) that could be described as 'moderately slow' (1–3 m min^-1^) to 'moderately fast' (3–10 m min^-1^) [@alexander1989].
+
+### Predictors of surface ROS
+
+The *ISI* is familiar to Canadian operational users and was one of the strongest ROS predictor variables, in either its original or stand-adjusted form (*ISI~sa~*). *ISI* was the variable most closely correlated to area burned during the record-breaking 2023 Canadian wildfire season [@jain2024], and was previously significantly related to the probability of containment in Alberta black spruce stands [@beverly2017]. Database values used in the analysis represent indices that best represent burning conditions according to primary sources. For forecasting purposes, we expect hourly *ISI* to perform slightly better than daily *ISI* values when the time of interest differs from the typical afternoon peak burning conditions [@beck2002; @cfsfiredangergroup2025]. The *ISI~sa~* quantifies additional influences based on stand properties and longer-term moisture effects (i.e., the DMC and 'season' variables) [@wotton2007], and is a good choice for overall estimates of ROS in various forest types using a model such as m9 or m11. For typical moderately closed boreal conifer stands of spruce and pine, the *ISI~sa~* did not tend to improve model performance over the base *ISI*. Use of *ISI~sa~* with m13 or m17 (see Appendix C) may still provide managers with useful contrasts, such as between density categories or at difference DMC levels [@wotton2007]. It is unclear if small differences in evaluation metrics, such as between ER2 values of 0.76 (m12) and 0.72 (m13) are meaningful; more precise model evaluations will require additional data and testing.  
+
+As discussed in previous studies, wind speed influences on ROS have often been fitted to power functions as *WS^b^*, where *b*\> 1 in some studies but *b*=1 or *b*\< 1 more often under high wind speeds [@cruz2005; @fernandes2009]. The fitted *b* values in our power models [eq. 5] ranged from about 1.3 (m14) to near 2 (m16), which results in an accelerating increase in ROS at higher *WS* or *ISI* values. Within the range of our dataset, these power functions appear to be the best performing models. When extrapolation is required (e.g. *ISI* \> 20), however, the power functions tend to produce high ROS values that are likely overpredicting ROS (Fig. 5.). While validating these predictions with any confidence would require more data, it is unlikely that understory surface fires would match the spread rates of active crown fires (e.g., ROS \> 20 m min^-1^; Fig. 2). For this reason, we suggest that the oblique asymptote models (e.g. m12, m13) may be less prone to overprediction when such extrapolation is required. While extrapolation is never advised with empirical models, it is not uncommon in operational settings, as fire personnel deal with drier and windier conditions than anticipated (e.g. @forestrycanadafiredangergroup1992). 
+
+The present surface fire models involve mainly weather and moisture-related inputs, with some influence from fuel type and SFC in some model forms. In-stand ground-level wind speed ('mid-flame') is used in several empirical models due to its apparent direct influence on flame propagation [@rothermel1972; @anderson2015]. We might therefore expect overstory vegetation density or structure to influence ROS considerably in our models, due to the vegetation influence on ground-level wind speed, turbulence, and other aspects of micrometeorology [@amiro1990; @dupont2008; @moon2019]. However, our data did not suggest strong fuel type differences, aside from contrasts between conifer, deciduous, and PPDF (curing-adjusted) fuel types. As for density class, it was only significant in *ISI~sa~*-based models where density class already influences fuel moisture through the @wotton2007 model. SFC was a useful second significant ROS predictor (Models 7, 9), though its influence on predicted ROS was very small (Fig. 4; Appendix D). In addition, SFC must itself be modelled from fuel loading or fuel type and indices of moisture deficit, as discussed in a previous study [@perrakis2023]. While practical methods for estimating SFC exist, such as those based on FWI components [@forestrycanadafiredangergroup1992; @degroot2009], it is questionable whether the small estimated change from this added variable is worth the effort and uncertainty. 
+
+### Using final surface rate of spread models
+
+The primary value of such surface ROS models may be to inform dynamic modelling systems [e.g., @perrakis2020; @perrakis2024b; @cfsfiredangergroup2021], where tools such as calculators and lookup tables enable users to test various fuel structure and weather scenarios. As noted, conifer fuel type was generally not a significant ROS predictor; however, differences in experimental design (e.g. plot size, fuelbreak width, frequency of wind monitoring) may mask real differences not captured by our present analysis. Laboratory experiments have suggested that a range of conifer litterbed characteristics, including species and bulk density, can affect heat fluxes and overall flammability [@cornwell2015; @wilson1990; @campbell-lochrie2021]. However, laboratory results can be challenging to relate to the field context, as detailed fuelbed measurements are seldom available at operational scales and complex natural forest fuelbeds are highly heterogeneous [@mulvaney2016]. In our models, deciduous observations helped increase the scope of models and showed that differences in ROS are relatively subtle between the major fuel types (conifer vs deciduous forests). However, no new data was provided beyond the range of the original FBP System D-1 spread model, which matches the noisy deciduous fire experiment dataset adequately.
+
+A small number of models stand out as superior than the others in terms of practical applicability, particularly in the operational context (Table 1). These are the models more likely to predict new observations within a reasonable accuracy range, e.g. +/- ~30% [@cruz2013]. Within the data range (*ISI* < 20; *ISI~sa~* < 25), the simplest and arguably best conifer model for closed natural stands is probably the *mc* and *WS~10~* power model m16, which predicts separate wind and litter moisture influences and had the best overall evaluation measures. A good model for conifer stands that allows for more flexibility for representing some stand condition variations (via the *ISI~sa~*), and is also likely more tolerant of extrapolation is m13. For some comparisons between broad fuel type classes or SFC levels, m18 (fuel type) or m9 (SFC) may have value, although both of these would benefit from additional validation or verification. There may also be value to an ensemble approach using combinations of these models, such as the mean values from ISI 5-15 conditions in Table 1. 
+
+### sROS and stand density 
+
+As wildfire hazard reduction treatments become more widespread, where stands with high CBH and low surface fuel loading are engineered to resist crown fire [e.g., @beverly2020; @rutherford2025], there is a need to estimate the effects of stand density on sROS under higher danger conditions. Although stand density class variables were not significant on their own in our tests, the models using *ISI~sa~* do account for some density differences. This allows for some ability to represent, for instance, forest thinning treatments, where physical modelling studies have suggested that reducing stand density can increase surface ROS [e.g., @parsons2018; @marshall2020]. However, the effects of such differences in the present sROS models (e.g., m13, m9) are relatively small as the only relationship being simulated is on fuel moisture via the *mc~sa~* density categories - 'Dense' (D), 'Moderate' (M), or 'Light' (L) [@wotton2007], tentatively interpreted as closure levels of \> 60 %, 45-60 %, and < 45 %, respectively [@perrakis2023]. Expected changes due to heightened in-stand winds are not represented. More significant density changes (e.g. from harvesting or post-fire mortality) are unlikely to be adequately represented by the categories in the *mc~sa~* and in models such as m9 or m13.
+
+For example, in a pine stand under FFMC 92, DMC 120, WS~10~=15 km h^-1^ conditions in summer, decreasing density from D to M or L would result in an increase from 3.5 to 3.7 to 4.6 m min^-1^, respectively, using Model 9 (assuming SFC of 1.5 kg m^-2^): a maximum density-dependent difference ($\Delta$) of 1.1 m min^-1^. Varying SFC between 0.5 and 3.5 kg m-2 could further stretch $\Delta$ to 1.8 m min^-1^, holding weather indices constant. This is a relatively small difference for capturing this wide range of SFC and density conditions, such as tree density reductions of 70-80% which are common in hazard reduction treatments [@prichard2010; @hirsch1999]. The present models are likely most appropriate for moderately open to closed conifer stands; a lower limit for 'Light' crown closure would likely to be near 15-20 %, the density of the more open PPDF and jack pine experiment stands. In very open forests and parkland or savannah-type stand structure (closure < ~20 %), much greater in-stand wind speed would be expected [@albini1979; @moon2019] and might support significantly faster ROS than appears in our data.
+
+
+### Expected accuracy
+
+In addition to MAE and MAPE values (Table 1), quantiles can reveal the expected error associated with each model during normal use across a range of conditions. Table 2 shows the mean and 90th quantile absolute error (MAE, Q90AE, respectively) and absolute percentage error (MAPE, Q90APE, respectively) using the example of Model 9, with $sROS=f(ISI_{sa}, SFC)$. Since there appeared to be a difference between the over- and under-prediction error potential at lower versus higher fire danger levels (e.g., Fig. 4), these categories are shown for *ISI~sa~* values above and below 12. Thus, sROS errors of 1-2 m min^-1^ (Table 3) should be expected at *ISI~sa~* \< 12; and larger errors of perhaps 2-4 m min^-1^ (MAE and Q90AE of 1.7 – 3.5) may be expected in real world use at *ISI~sa~* of 12 – 25. In approximate percentage terms, underprediction by 30-60 %, and overprediction by 70-170 % is to be expected with these models. This degree of error is likely acceptable for operational use considering the orders of magnitude of variation in overall fire ROS (e.g., Fig. 2). 
+
+```{r}
+exp.acc
+```
+*Caption: Table 2. Expected model accuracy, Model m9, using ISI~sa~ and SFC. MAE, Q90AE, MAPE, and Q90APE are Mean Absolute Error (m min^-1^), 90th quantile Absolute Error (m min^-1^), Mean Absolute Percent Error, and 90th quantile Absolute Percent Error, respectively. *
+
+
+While it may be inappropriate to compare the performance of fitted models in their native dataset with that of supposedly independently-derived models, it is apparent that some of the FBP-era models performed very poorly in predicting surface ROS (Table 1). Negative ER2 values and MAPE of 150 – 380 % suggest that the C-4s and C-6s models perform worse than a null model using only the mean of all observations. These models are therefore not recommended for predicting surface fire behaviour.
+
+### Limitations and final suggestions
+
+As noted, the major limitation of these ROS models and underlying data dataset are the paucity of observations at higher danger conditions (*WS~10~* or *ISI*). For improving empirical models, there is no substitute for additional high quality observations. Surface fire observations spreading under high indices would necessarily have high LCBH and-or low SFC; else they would be expected to exhibit crown fire behaviour. Additional surface fire observations under such conditions (high wind, low moisture) are unlikely to come from experimental burning, but could be detected from opportunistic imaging of spreading wildfires [e.g., @hart2021; @valero2018], such as from fires in tall pine or Douglas-fir stands with CBH \> 10 m [@perrakis2025]. 
+
+Under very low danger conditions (e.g., FFMC \< 75 or ISI \< 1), ignition in needle fuel substrates becomes highly unlikely [@beverly2007; @nadeem2020], so ROS is a minimal concern until drier and windier conditions arrive. Under such conditions, these models may overpredict fire spread, but this is likely a minor concern given the low estimated ROS values. For the best compromise between performance and flexibility and general use, we believe the m13 model may be the most useful for boreal and sub-boreal conifer stands. The other recommended models are suited to more specific comparisons, as discussed. In particular, the m18 model used for PPDF stands should only be used with great caution; see Appendices A and D for further discussion and specifics on the PPDF observations. 
+
+Finally, the M20 model is presented in the same vein as the Cruz and Alexander '10% rule' [@cruz2019] and '20% rule' [@cruz2022a] models - as an approximate value suitable for mental arithmetic and rapid field use. The model with slope of $\beta_1 =0.20$ offers a simple and rapid approximation of the *WS~10~* - sROS relationship, easily calculated from wind speed forecasts in multiples of 5 km h^-1^ (15, 20, 25, etc.); it should perform adequately for *WS~10~* < 30 km h^-1^ or so. Importantly, the unit difference (km h^-1^ vs m min^-1^) is critical in understanding this model for proper usage; an exact analogy with, for instance, the 10% rule [@cruz2019] would suggest calling this the '1.2 % rule' model, based on *WS~10~* with identical units. This also results an additional finding of interest: on average, experimental conifer crown fires in Canada are about 7 times faster than experimental surface fires under similar wind speeds. This is calculated based on the approximation for crown fire ROS as 8.4 % of the *WS~10~* [@cruz2019] and the M20 sROS model slope (8.4/1.2=7). The corollary to this is that fuel treatments (such as pruning or removal of ladder fuels) that alter potential fire behaviour from crown fire to surface fire can theoretically reduce ROS by 6/7, or about 86%. This is a very simple heuristic-based finding, but may prove to be a useful point of communication. Notably, this simple assessment does not discriminate between passive crown fire and much higher active crown fire ROS, which depend on *WS* and canopy fuel characteristics [@vanwagner1977; @cruz2005; @cruz2019], as well as additional atmospheric variables and interactions.  
+
+It is expected that the quality and quantity of source data will improve over time, allowing for periodic reanalysis and improvement of these models.
+
+
+## 6. References
+
+::: {#refs}
+:::
+
+## 7. Appendices
+
+### Appendix A: Fires in Ponderosa Pine-Douglas-fir stands in BC
+
+Seven\* experimental fires were conducted in open Ponderosa pine-Douglas-fir forest stands in the Lower Dewdrop Range near Kamloops, British Columbia, in 1978-79. These fires were well documented in theses by Nyberg (plots 1-6) [@nyberg1979] and Smaill (plot 9) [@smaill1980]. Summary information and photographs were incorporated into the FBP System C-7 fuel type, where these data were combined with several wildfire observations to fit and estimate the various fuel type functions and parameters [@forestrycanadafiredangergroup1992; @degroot1993].  
+
+The Lower Dewdrop PPDF observations were reanalyzed from the original document records in order to merge these fires into the modelling database with common units and analysis methods. Stand structure at the Lower Dewdrop consisted of a low density Ponderosa pine-dominated overstory and mostly herbaceous understory, with mean canopy closure of approximately 32 %. Litter and duff cover were described as light and patchy [@nyberg1979]. 
+
+#### Surface fuel consumption
+
+In the FBP System database, surface fuel consumption (SFC) was reported for only one observation (Plot 9), with a very high total SFC value of 5.3 kg m^-2^, dominated by \> 5 kg m^-2^ of woody fuel consumption. The original SFC estimate for Plot 9 included consumption of all downed woody fuels, including from large diameter coarse woody debris (CWD; \> 7.6 cm). While methodologically consistent with other FBP experimental burns [@stocks1987b; @stocks1989], the Plot 9 CWD consumption represents the great majority of the total SFC and represents an outlier compared to other FBP System experiments. For instance, the mean CWD proportion of SFC at the Ontario Kenshoe Lake and Sharpsand Creek sites was 9.2 % [c.f. @stocks1987b; @stocks1989], significantly different from the 50.2 % proportion of consumption at Dewdrop (Mann-Whitney U-test: p \< 0.001). The difference is explained by both higher seasonal drought conditions during the Dewdrop burns (mean Drought Code (DC): 394 at Dewdrop vs 111 at Kenshoe Lake and 161 at Sharpsand; see @vanwagner1987 for DC description), and probably the overall frequency of larger diameter standing trees at Dewdrop, the source of the CWD (\> 17 % of trees in the '\>25 cm' DBH class; cf. [@nyberg1979]); compared with, e.g. \~ 1 % of trees in the '\> 23 cm' DBH class at Kenshoe Lake ('White River'); [@walker1975]).
+
+Including contributions from CWD in surface fires is somewhat at odds with current understanding of flame front dynamics. Consumption studies suggest that most CWD consumption in PPDF stands occurs during post-frontal smoldering rather than during flaming combustion [@monsanto2008; @brown2003; @ottmar2014]. The high SFC at Dewdrop from smoldering CWD could therefore overpredict fire intensity as well as crown fire tendency [@vanwagner1977; @perrakis2023]. To compensate, new SFC values at Dewdrop were calculated excluding the CWD contribution. The updated SFC included only consumption from finer fuels (grass and herbs, litter, duff, and woody debris \< 7.6 cm) and resulted in a new (notably lower: 1.95 kg m^-2^) value for Plot 9.\*\* SFC values calculated using the same methods for Plots 1-6 yielded 0.50 – 1.42 kg m^-2^.
+
+#### Seasonal climate and herbaceous curing
+
+The climate during the 1978 fire season may have also been somewhat anomalous, influencing moisture and fire behaviour during the Dewdrop experiments. Measurable rainfall was received at the Dewdrop weather station nearly weekly from April-August [@nyberg1979], an unusual occurrence in this summer-dry climate. Consequently, understory vegetation remained relatively green during the experimental fires. Relative proportions of live and dead grass and forb biomass were used to calculate percent curing values (*C*) for these observations, in the same manner as used in Australian and Canadian grass fire models [@cheney1998; @wotton2009]: 
+$$C = \frac {GB_D} {(GB_D + GB_L)} \cdot 100 $$ 
+[Eq.A1], where % *C* is the curing (%), and *GB~D~* and *GB~L~* represent dead and live grass and forb biomass (kg m^-2^), respectively. Using mean values from experimental and control plot sampling on each given date [@nyberg1979] gave % *C* values of 56-66 for Plots 1-6. The curing factor, *CF* was then calculated using the simple FBP System grass curing function that combines a gradual exponential rise at low *C* levels with a linear function at higher curing [@wotton2009]:
+$$
+CF=0.005 \cdot (exp(0.061C)-1)  \ \ \ \ \    ,\  C<58.8
+$$
+[eq. A2a], and 
+$$
+CF=0.176 +0.02 \cdot (C-58.8) \ \ \ \ \ , \ C \ge 58.8
+$$
+[eq. A2b]
+For Plot 9, reported values are unfortunately less explicit between live and dead biomass [@smaill1980] and equation [A1] could not be used. Based on the slightly lower overall grass moisture value (22.7 %) and late season date, % C for that plot was estimated at 80%.
+
+#### Modelling PPDF fires
+
+As noted in the main text, we calculated an estimated 95% C ROS for these fires based on two assumptions: 1) detrending of the measured and estimated herbaceous curing values noted above, and 2) that these stands would be affected by herbaceous curing half as much as a true grassland, due to the significant influence from other dead fine fuels (mostly litter and fine woody debris).  This new modified value was calculated as *ROS'* using the following modified curing equation: 
+
+$$ ROS'=\frac {ROS_0}{2} \cdot \left[ {1 + \frac {cf(95)} {cf(C)}} \right]  $$
+[Eq.A3], where *ROS~0~* represents the observed rate of spread with measured curing *C*, and *cf(C)* and *cf(95)* represent the calculated curing factors [@wotton2009] at measured *C* values and 95% *C*, respectively. *ROS'* values for these seven PPDF fires were then used in fitting certain models.
+
+These analyses allowed us to incorporate the dry PPDF Dewdrop experimental fires in our surface fire models (AGG data). This allowed the fitting of a very tentative PPDF sROS model for the 95% cured condition, in the form of the m18 model with the PPDF fuel type category. Because of the significant assumptions, this model should only be used with great caution; actual ROS values in cured-grass PPDF stands may be higher or lower than those estimated using the m18 model with the PPDF fuel type. While a more generalized sROS model for the PPDF fuel type that incorporates variable grass curing levels would clearly be useful, the present data are insufficient for this purpose.  
+
+\*Plot numbers 1–6, burned in 1978, are described by [@nyberg1979]. Plot 9, burned in 1979, is described by [@smaill1980]. Plot 8 from the same site was apparently burned in 1980, but no further description or details have been located.
+
+\*\*SFC estimates represent the differences between pre-burn and post-burn fuel loading, including contributions from woody fuels, grasses and forbs, and litter (the site featured negligible duff quantities). Estimating litter consumption values required an estimate of pre-burn litter depth, which was not reported but was instead taken from Ducherer et al. [@ducherer2009], a later series of experiments at a nearby site, \< 5 km away. The mean litter depth from control sites across all years and canopy positions: 3.3 cm).
+
+### Supp Mat1: Matrix of predictors for model building
+
+Table A1 shows the ranking of various predictors in the 'extensive' model building search. The best 1-5 variable (v) models were most likely to contain ISI~sa~^2^ (1 v) and ISI^2^ (2 v); for 3-5 variable models, ISI^2^ was tied with other variables, as indicated, for best ranking. 
+
+*Table A1. Ranking of predictor variables in model-building.*
+
+```{r}
+t.a1
+```
+
+### Appendix B: Final model coefficients
+Table A1 shows the full table of coefficients and statistics for all newly fitted models presented in the main text. Efron's R-squared values are also shown as an overall indicator of model performance. As an assigned (not fitted) parameter model, the M20 model has no associated statistics except ER2.
+
+###[Table A1]
+
+```{r label=FinalMods, echo=FALSE, warnings=FALSE}
+#Table A2 - final mod coefficients
+#build table of coefficients for all final models in 
+#acc.tab4 (including c6s, c4s, etc.)
+
+#process model coefs from mod.list.long
+
+#extract fitted models (not preexisting functions)
+mod.list.models <- mod.list
+
+#assign model names with numbers
+final.names <- as.data.frame(modnames) %>% 
+  mutate(num=row_number(), 
+         Model=str_c(num, '. ', modnames))
+
+#produce tidy tables of model parameters
+
+#tidy mod.list to create simple list object
+param.list <- purrr::map(
+  mod.list.models, tidy) #present clean table of model params and stats
+
+names(param.list) <- slice(final.names, 1:24) %>% 
+  pull(modnames)
+
+# To get Efron's R squared for all (for Table A2):
+#rcompanion::accuracy(mod.list)
+allmod.acc0 <-rcompanion::accuracy(mod.list)[[2]]
+
+#Get ER2 values and model names
+allmod.er2 <- bind_cols(Model=final.names$modnames[1:24], 
+                        allmod.acc0 %>% select(Efron.r.squared))
+
+#allmod.er2.vec <- allmod.er2 %>% pull(1)
+
+#change list to data frame
+mod.params.df <- bind_rows(param.list, .id='Model') %>%
+  rename(Term=term, Estimate=estimate) %>%
+  left_join(allmod.er2, by='Model') %>%
+  rename(ER2=Efron.r.squared) %>%
+  mutate(Model=if_else(Model==lag(Model), '.', Model)) %>% #delete all but first name
+  mutate(ER2=if_else(ER2==lag(ER2), NA, ER2))  #delete all but first ER2
+
+#sort of works - a bit inexplicable why first line is screwy
+
+mod.params.df$Model[1] <- names(param.list)[[1]] #fix first name
+mod.params.df$ER2[1] <- allmod.er2[1,2] #fix first ER2
+
+#add 20%ws model
+#m20 ER2
+pred.m20 <-df.funs.longer %>% filter(model=='m20') %>% pull(value)
+act.m20 <-df.funs$ROS
+
+m20.er2 <- ef.r.squared(actual=act.m20, pred=pred.m20)
+
+#add m20 to mod parameter table
+m20.df <- data.frame(Model='m20', Term='ws', Estimate=0.2, ER2=round(m20.er2, 3))
+
+tab.a1 <- bind_rows(mod.params.df, m20.df)
+
+#save to .csv
+#write.csv(tab.a1, 'c:/Dan/_Remote_projects/ccp-sROS2/Tables/TA2.csv')
+
+# 
+# #Add ER2 values to df - hard
+# t.a2 <- mutate(mod.params.df2, 
+#         ER2=ifelse(substr(Model, 1, 1)=='.',
+#                      'NA', allmod.vec))
+
+```
+*Caption: Table A2. Estimates and statistics for the full list of fitted models. See Table 1 for model comparisons and evaluation metrics). For Model 18, fuel types must be input using 'one-hot' encoding, where ftp=1 for cured PPDF stands, ftd=1 for deciduous stands, and the default (ftp=0, ftd=0) represents boreal conifer stands. *
+
+### Supp Mat2: Extended SFC and fuel type model estimates - not used
+
+Extended ROS predictions were compared for the three aggregated data models with two predictors, Models m7, m9 and m18: *ISI* (or *ISI~sa~*) and *SFC,* and *ISI* and fuel type (Table A3). SFC-based models used a *sqrt(SFC)* term, which performed slightly better (*ISI*: Efron's R^2^=`r ef.sfc.mod1 %>% round(4)`); *ISI~sa~*: Efron's R^2^=`r ef.sfc.mod2 %>% round(4)`) than an untransformed *SFC* term (*ISI*: `r ef.sfc.mod10 %>% round(4)` ; *ISI~sa~*: `r ef.sfc.mod20 %>% round(4)` , respectively).
+
+The fuel type comparisons use Model 18, a model based on the sigmoidal (oblique asymptote) *ISI* term with an added FT categorical factor for boreal conifer (default), deciduous (mainly spring fires in aspen), or Ponderosa pine - Douglas-fir in the transformed 95%-cured condition.  The FT variable is a main effect factor with no interaction with ISI; therefore, predicted ROS in PPDF stands is consistently 2.7 m min-1 higher than boreal conifer stands, and 3.4 m min-1 higher than deciduous stands for a given ISI. This is somewhat illogical at very low ISI values (e.g., at ISI 1, m18 predicts ROS of -0.71 m min-1 in deciduous, 0.02 m min-1 in boreal conifer, and 2.72 m min-1 in PPDF stands), and perhaps questionable at high ISI values, where the difference becomes very minor. As noted in Appendix A, this model should only be used with great caution for cured PPDF stands, given the small number of observations and uncertain assumptions used to estimate the transformed ROS.  
+
+###[Table A3 - extended SFC; M7, M9, M18]-not used
+
+```{r label=ExtSFC, echo=FALSE}
+
+extended.sfc.final
+```
+
+*Caption: Table A3. Extended predictions for models 7 and 9, using varying values of predicted Surface Fuel Consumption (SFC; Models 7 and 9) from 0.7 kg m^-2^ to 5.0 kg m^-2^, fuel types (FT; Model 18) Deciduous (Decid), Conifer (Con) or Ponderosa pine-Douglas-fir (PPDF, adjusted to 95% cured), and ISI or ISI~sa~ values from 5 to 15.*
+
+###Data export for Fire paper
+
+```{r label=Raw data tables, echo=FALSE}
+#Supplementary Tables S1 (main conifer data), S2 (decid data)
+#Use s.fires.agg for main, add deleted fires (torching)
+
+s.deleted <- s.fires2 %>% 
+    mutate(
+        CFC=ifelse(num==48, 0.2, CFC),   #assume R3 torching based on VW68
+        CFC=ifelse(is.na(CFC), 0, CFC)) %>% filter(CFC > 0.2) %>%
+  rename(Fire=fire, WS10=ws, mc.FFMC=MC.FFMC, mc.sa=MC.SA, 
+         mcsa.se=MC.SA_season, mcsa.de=MC.SA_dens, mcsa.st=MC.SA_stand) %>%
+  select(Fire, ROS, WS10, FFMC, DMC, DC, ISI, BUI, FWI, Date, mc.FFMC, mc.sa, mcsa.se, mcsa.de, mcsa.st, SFC, CFC, FT, Grass.Cure)
+
+Tabs1 <- s.fires.agg %>% select(fire, ROS, ws, FFMC, DMC, DC, ISI, BUI, FWI, Date, MC.FFMC, MC.SA, MC.SA_season, MC.SA_dens, MC.SA_stand, SFC, CFC, FT, Grass.Cure)  %>% 
+  rename(Fire=fire, WS10=ws, mc.FFMC=MC.FFMC, mc.sa=MC.SA, 
+         mcsa.se=MC.SA_season, mcsa.de=MC.SA_dens, mcsa.st=MC.SA_stand) %>%
+  bind_rows(s.deleted)
+
+#write.csv(Tabs1, './files/Tabs1.csv')
+
+#validation
+Tabs2 <- valid2 %>%
+  mutate(mc.FFMC=round(mc.FFMC, 2)) %>%
+  select(Source, Fire=Plot, ROS, ROS.adj=ROS2, WS10=WS, FFMC, mc.FFMC, FT)
+
+#write.csv(Tabs2, './files/Tabs2.csv')
+
+```
